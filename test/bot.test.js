@@ -53,7 +53,15 @@ class FakeSock {
     this.sent.push({ jid, content, opts, wa });
     return wa;
   }
-  async sendPresenceUpdate() {}
+  async sendPresenceUpdate(type, jid) {
+    this.presence = [...(this.presence || []), jid];
+  }
+  async newsletterMetadata(type, key) {
+    this.channelLookups = (this.channelLookups || 0) + 1;
+    const ch = (this.channels || []).find((c) => (type === 'jid' ? c.id === key : c.invite === key));
+    if (!ch) throw new Error('not found');
+    return { id: ch.id, thread_metadata: { name: { text: ch.name }, subscribers_count: '12' }, viewer_metadata: { role: ch.role } };
+  }
   async groupMetadata(jid) {
     return this.groups[jid];
   }
@@ -330,4 +338,102 @@ test('errores inesperados no tumban el bot y avisan al usuario', async () => {
   };
   await bot.handle(incoming({ text: '.s', media: image(fx.files['photo.jpg']) }));
   assert.match(sock.out().at(-1).content.text, /Algo salió mal/);
+});
+
+// ---- canal de WhatsApp ----
+const CHANNEL = '120363999999999999@newsletter';
+const INVITE = 'https://whatsapp.com/channel/0029VaAbCdEfGhIjKlMnOp12';
+const DM = '5219990000000@s.whatsapp.net';
+
+function withChannel(role = 'ADMIN') {
+  sock.channels = [{ id: CHANNEL, invite: '0029VaAbCdEfGhIjKlMnOp12', name: 'Memes de Ale', role }];
+}
+
+test('.canal: sin canal lo explica; con el enlace lo guarda y lo dice', async () => {
+  withChannel();
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.canal' }));
+  assert.match(sock.out()[0].content.text, /No hay canal configurado/);
+  const mark = sock.sent.length;
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: `.canal ${INVITE}` }));
+  assert.match(sock.out(mark)[0].content.text, /Canal guardado: \*Memes de Ale\*/);
+  assert.equal(bot.config.channel, INVITE);
+  assert.equal(store.data.settings.channel, INVITE, 'se guarda como ajuste');
+});
+
+test('.canal con un enlace que no existe no cambia el canal', async () => {
+  withChannel();
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.canal https://whatsapp.com/channel/0029NoExisteEsteCanal999' }));
+  assert.match(sock.out()[0].content.text, /No encontré ese canal/);
+  assert.equal(bot.config.channel, '');
+});
+
+test('.canal sobre una foto: hace el sticker y lo publica en el canal', async () => {
+  withChannel();
+  bot.setChannel(INVITE);
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.canal', quoted: image(fx.files['photo.jpg']) }));
+  const [st, done] = sock.out();
+  assert.equal(st.jid, CHANNEL);
+  assert.ok(st.content.sticker);
+  assert.equal(getWebpInfo(st.content.sticker).width, 512);
+  assert.equal(st.opts.quoted, undefined, 'en un canal no se cita');
+  assert.equal(done.jid, DM);
+  assert.match(done.content.text, /Publiqué el sticker en \*Memes de Ale\*/);
+});
+
+test('.canal sobre un sticker sonoro publica el sticker y su audio; con «mudo» solo el sticker', async () => {
+  withChannel();
+  bot.setChannel(CHANNEL);
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.sa risa', quoted: video(fx.files['clip.mp4']) }));
+  const webp = sock.out().find((x) => x.content.sticker).content.sticker;
+
+  let mark = sock.sent.length;
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.canal', quoted: sticker(webp) }));
+  const [st, audio, done] = sock.out(mark);
+  assert.equal(st.jid, CHANNEL);
+  assert.deepEqual(st.content.sticker, webp, 'el mismo sticker: sigue sonando al reenviarlo');
+  assert.equal(audio.jid, CHANNEL);
+  assert.equal(audio.content.ptt, true);
+  assert.equal(audio.opts.quoted, undefined);
+  assert.ok(!(sock.presence || []).includes(CHANNEL), 'sin «grabando…» en el canal');
+  assert.match(done.content.text, /sticker sonoro/);
+
+  mark = sock.sent.length;
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.canal mudo', quoted: sticker(webp) }));
+  const out = sock.out(mark);
+  assert.equal(out.filter((x) => x.jid === CHANNEL).length, 1);
+  assert.ok(out[0].content.sticker);
+
+  mark = sock.sent.length;
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.canal RISA' }));
+  const byName = sock.out(mark).filter((x) => x.jid === CHANNEL);
+  assert.equal(byName.length, 2, 'por nombre: sticker + audio');
+});
+
+test('.canal: si el bot no es administrador lo explica y no publica', async () => {
+  withChannel('SUBSCRIBER');
+  bot.setChannel(CHANNEL);
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.canal', quoted: image(fx.files['photo.jpg']) }));
+  const out = sock.out();
+  assert.equal(out.filter((x) => x.jid === CHANNEL).length, 0);
+  assert.match(out.at(-1).content.text, /no es administrador/);
+});
+
+test('.canal es solo del dueño', async () => {
+  withChannel();
+  bot.setChannel(CHANNEL);
+  await bot.handle(incoming({ text: '.canal', quoted: image(fx.files['photo.jpg']) }));
+  const out = sock.out();
+  assert.equal(out.filter((x) => x.jid === CHANNEL).length, 0);
+  assert.match(out[0].content.text, /Solo el dueño/);
+});
+
+test('el canal se consulta una vez y se recuerda un rato', async () => {
+  withChannel();
+  bot.setChannel(CHANNEL);
+  await bot.channelInfo();
+  await bot.channelInfo();
+  assert.equal(sock.channelLookups, 1);
+  bot.setChannel(INVITE);
+  await bot.channelInfo();
+  assert.equal(sock.channelLookups, 2, 'al cambiar el canal se vuelve a preguntar');
 });

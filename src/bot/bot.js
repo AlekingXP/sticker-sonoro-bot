@@ -14,6 +14,9 @@ import { EventBus } from '../lib/events.js';
 import { isAnimatedWebp } from '../lib/webp.js';
 import { shaToHex } from '../lib/store.js';
 import { buildCommands } from './commands.js';
+import { parseChannelRef, describeChannel } from '../lib/channel.js';
+
+const CHANNEL_CACHE_MS = 10 * 60 * 1000;
 
 const IGNORED_TYPES = new Set([
   'protocolMessage',
@@ -36,6 +39,7 @@ export class Bot {
     this.sentIds = new LruMap(3000); // ids enviados por el bot (para ignorar su propio eco)
     this.sentCache = new LruMap(500); // contenido enviado, para reintentos de descifrado
     this.groupCache = new LruMap(300);
+    this.channelCache = null; // { ref, at, info }
     this.pending = new Map();
     this.cooldowns = new Cooldown();
     this.startedAt = Date.now();
@@ -183,7 +187,7 @@ export class Bot {
 
   /** Envía una nota de voz (OGG/Opus con forma de onda) a cualquier chat. */
   async sendVoiceTo(jid, voice, options = {}) {
-    await this.safe(() => this.sock.sendPresenceUpdate?.('recording', jid));
+    if (!isJidNewsletter(jid)) await this.safe(() => this.sock.sendPresenceUpdate?.('recording', jid));
     return this.send(
       jid,
       { audio: voice.ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: voice.seconds, waveform: voice.waveform },
@@ -196,10 +200,84 @@ export class Bot {
     const entry = this.store.sound(sha);
     if (!entry) throw new UserError('Ese sticker sonoro no existe.');
     const webp = await this.store.readSticker(entry);
-    let quoted = options.quoted;
-    if (webp) quoted = (await this.sendStickerTo(jid, webp, isAnimatedWebp(webp), { ...options })) || quoted;
-    await this.sendVoiceTo(jid, await this.store.readSoundAudio(entry), { ...options, ...(quoted ? { quoted } : {}) });
+    // En un canal no se puede citar: van el sticker y después su nota de voz.
+    const channel = isJidNewsletter(jid);
+    const { withAudio = true, ...opts } = options;
+    let quoted = channel ? null : opts.quoted;
+    if (webp) {
+      const sent = await this.sendStickerTo(jid, webp, isAnimatedWebp(webp), { ...opts });
+      if (!channel) quoted = sent || quoted;
+    } else if (!withAudio) {
+      throw new UserError('Ese sonoro no tiene guardada la copia del sticker.');
+    }
+    if (withAudio) await this.sendVoiceTo(jid, await this.store.readSoundAudio(entry), { ...opts, ...(quoted ? { quoted } : { quoted: undefined }) });
     return entry;
+  }
+
+  /* ================================================================ */
+  /* Canal de WhatsApp                                                */
+  /* ================================================================ */
+
+  /**
+   * El canal configurado (CHANNEL o el ajuste `channel`): { id, name, role, canPost, subscribers }.
+   * Se pregunta a WhatsApp y se guarda 10 minutos. Lanza UserError si no hay canal o no existe.
+   */
+  async channelInfo({ fresh = false } = {}) {
+    const raw = this.config.channel || '';
+    const ref = parseChannelRef(raw);
+    if (!ref) {
+      throw new UserError(`No hay canal configurado. Pon el enlace del canal con *${this.prefix}canal https://whatsapp.com/channel/…* (o CHANNEL en .env).`);
+    }
+    const c = this.channelCache;
+    if (!fresh && c && c.ref === raw && Date.now() - c.at < CHANNEL_CACHE_MS) return c.info;
+    if (!this.sock?.newsletterMetadata) throw new UserError('El bot no está conectado a WhatsApp.');
+    let meta;
+    try {
+      meta = await this.sock.newsletterMetadata(ref.type, ref.key);
+    } catch (err) {
+      this.log.warn('No pude leer el canal:', err?.message || err);
+      throw new UserError('No encontré ese canal en WhatsApp. Revisa el enlace.');
+    }
+    const info = describeChannel(meta);
+    if (!info) throw new UserError('No encontré ese canal en WhatsApp. Revisa el enlace.');
+    this.channelCache = { ref: raw, at: Date.now(), info };
+    return info;
+  }
+
+  /** El canal, solo si el número del bot es administrador (si no, explica qué hacer). */
+  async postableChannel() {
+    let info = await this.channelInfo();
+    if (!info.canPost) info = await this.channelInfo({ fresh: true }); // quizá lo acaban de hacer admin
+    if (!info.canPost) {
+      throw new UserError(
+        `El número del bot no es administrador del canal «${info.name || info.id}». En tu teléfono: abre el canal › Info del canal › Invitar administradores › elige el número del bot. Acepta la invitación en el teléfono donde está el WhatsApp del bot y vuelve a intentarlo.`
+      );
+    }
+    return info;
+  }
+
+  /** Publica un sticker en el canal. */
+  async postStickerToChannel(webp, animated) {
+    const ch = await this.postableChannel();
+    const sent = await this.sendStickerTo(ch.id, webp, animated);
+    this.events.publish('channel.posted', { channel: ch.id, kind: 'sticker' });
+    return { channel: ch, sent };
+  }
+
+  /** Publica un sticker sonoro en el canal: el sticker y su nota de voz (o solo el sticker). */
+  async postSonoroToChannel(sha, { withAudio = true } = {}) {
+    const ch = await this.postableChannel();
+    const entry = await this.sendSonoro(ch.id, sha, { withAudio });
+    this.events.publish('channel.posted', { channel: ch.id, kind: withAudio ? 'sonoro' : 'sticker', id: shaToHex(sha) });
+    return { channel: ch, entry };
+  }
+
+  /** Cambia el canal (y lo guarda como ajuste). */
+  setChannel(value) {
+    this.config.channel = String(value || '').trim();
+    this.store.data.settings = { ...(this.store.data.settings || {}), channel: this.config.channel };
+    this.store.save();
+    this.channelCache = null;
   }
 
   /* ================================================================ */

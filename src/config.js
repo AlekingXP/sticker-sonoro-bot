@@ -20,6 +20,9 @@ export function loadConfig(env = process.env) {
     // Metadatos de los stickers. {name} se reemplaza por el nombre de quien lo pide.
     packName: env.PACK_NAME || 'Sticker Sonoro Bot',
     packAuthor: env.PACK_AUTHOR || '{name}',
+    // Canal de WhatsApp donde publica .canal (enlace https://whatsapp.com/channel/… o JID …@newsletter).
+    // El número del bot tiene que ser administrador del canal.
+    channel: String(env.CHANNEL || '').trim(),
     // Si se define, se vincula con código de 8 dígitos en vez de QR.
     pairingNumber: String(env.PAIRING_NUMBER || '').replace(/\D/g, ''),
     authDir: path.resolve(env.AUTH_DIR || 'auth'),

@@ -2,6 +2,8 @@
  * Ajustes que se pueden cambiar en caliente (desde la API / el panel AlexRPJ).
  * Se validan con una lista blanca y se guardan en data/db.json para sobrevivir a reinicios.
  */
+import { parseChannelRef } from './lib/channel.js';
+
 const bool = () => (v) => (typeof v === 'boolean' ? { ok: v } : { error: 'debe ser true o false' });
 const int = (min, max) => (v) =>
   Number.isInteger(v) && v >= min && v <= max ? { ok: v } : { error: `debe ser un entero entre ${min} y ${max}` };
@@ -28,6 +30,10 @@ const SCHEMA = {
     Array.isArray(v) && v.length >= 1 && v.length <= 6 && v.every((p) => typeof p === 'string' && p.length >= 1 && p.length <= 3 && !/\s/.test(p))
       ? { ok: [...new Set(v)] }
       : { error: 'lista de 1 a 6 prefijos de 1 a 3 caracteres sin espacios' },
+  channel: (v) =>
+    typeof v === 'string' && v.length <= 300 && (!v.trim() || parseChannelRef(v))
+      ? { ok: v.trim() }
+      : { error: 'enlace del canal (https://whatsapp.com/channel/…), su JID (…@newsletter) o vacío para quitarlo' },
   owners: (v) =>
     Array.isArray(v) && v.length <= 20 && v.every((n) => typeof n === 'string' && /^\d{8,15}$/.test(n))
       ? { ok: [...new Set(v)] }

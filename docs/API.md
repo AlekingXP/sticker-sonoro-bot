@@ -5,7 +5,7 @@ Con la API, tu panel web **AlexRPJ** (o cualquier otra app) puede manejar el bot
 - ver el estado y el **QR / código de vinculación**;
 - cambiar ajustes en caliente y **pausar o reanudar** el bot;
 - listar, escuchar, renombrar y borrar stickers sonoros, o **crearlos desde la app**;
-- **enviar** textos, stickers y sonoros a chats y grupos;
+- **enviar** textos, stickers y sonoros a chats, grupos y **a tu canal de WhatsApp**;
 - recibir **avisos** (webhooks firmados) y **eventos en vivo** (SSE).
 
 > 🔒 La API **no da acceso a tus conversaciones**: no puede leer mensajes ni contactos, solo manejar las funciones del bot.
@@ -71,7 +71,7 @@ Protecciones integradas:
 
 Los archivos (imágenes, vídeos, audios) se envían en **base64** dentro del JSON (vale también un *data URL*: `data:video/mp4;base64,...`).
 
-`to` acepta un **número con código de país** (`5215512345678`, `+52 1 55…`), un **grupo** (`…@g.us`) o un JID (`…@s.whatsapp.net`). Si pones un número, el bot comprueba que tenga WhatsApp.
+`to` acepta un **número con código de país** (`5215512345678`, `+52 1 55…`), un **grupo** (`…@g.us`), un **canal** (`…@newsletter`, o la palabra `canal` para el canal configurado) o un JID (`…@s.whatsapp.net`). Si pones un número, el bot comprueba que tenga WhatsApp. Con `canal`, si el número del bot no es administrador del canal responde `422` explicando cómo hacerlo.
 
 ### Estado y vinculación
 | Método | Ruta | Descripción |
@@ -88,8 +88,15 @@ Los archivos (imágenes, vídeos, audios) se envían en **base64** dentro del JS
 | GET | `/api/settings` | Ajustes actuales |
 | PATCH | `/api/settings` | Cambia uno o varios. Se aplican al momento y se guardan |
 
-Ajustes editables: `enabled` (pausa), `botName`, `packName`, `packAuthor`, `publicMode`, `autoStickerPrivate`, `autoPlayDefault`, `reactions`, `normalizeAudio`, `trimSilence`, `maxStickerSeconds` (1–10), `maxAudioSeconds` (1–600), `pendingTimeoutSec`, `playCooldownSec`, `userCooldownSec`, `prefixes` (lista), `owners` (lista de números).
+Ajustes editables: `enabled` (pausa), `botName`, `packName`, `packAuthor`, `publicMode`, `autoStickerPrivate`, `autoPlayDefault`, `reactions`, `normalizeAudio`, `trimSilence`, `maxStickerSeconds` (1–10), `maxAudioSeconds` (1–600), `pendingTimeoutSec`, `playCooldownSec`, `userCooldownSec`, `prefixes` (lista), `owners` (lista de números), `channel` (enlace `https://whatsapp.com/channel/…`, JID `…@newsletter` o `""` para quitarlo).
 Los ajustes de la propia API (token, puerto…) **no** se pueden cambiar desde la API.
+
+### Canal de WhatsApp
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/api/channel` | El canal configurado: `id`, `name`, `role` (`OWNER`/`ADMIN`/`SUBSCRIBER`…), `canPost`, `subscribers` |
+
+Para publicar, usa las rutas de *Enviar* con `"to": "canal"`.
 
 ### Chats
 | Método | Ruta | Descripción |
@@ -120,7 +127,7 @@ Para `POST /api/sonoros`:
 |---|---|---|
 | POST | `/api/send/text` | `{ to, text }` |
 | POST | `/api/send/sticker` | `{ to, media, mode?, pack?, author? }` |
-| POST | `/api/send/sonoro` | `{ to, id }` (sticker + su nota de voz) |
+| POST | `/api/send/sonoro` | `{ to, id, audio? }` (sticker + su nota de voz; `audio: false` = solo el sticker) |
 
 ### Errores
 JSON `{ error, details? }` con: `400` datos inválidos · `401` token · `404` no existe / sin WhatsApp · `413` demasiado grande · `415` falta `Content-Type: application/json` · `422` archivo no procesable · `429` límite · `503` bot desconectado.
@@ -138,6 +145,7 @@ JSON `{ error, details? }` con: `400` datos inválidos · `401` token · `404` n
 | `sonoro.deleted` | `id`, `source` |
 | `sonoro.played` | `id`, `chat` |
 | `sticker.created` | `chat`, `animated`, `source` |
+| `channel.posted` | `channel`, `kind` (`sticker`/`sonoro`), `id?` |
 | `settings.updated` | `keys` |
 | `chat.updated` | `jid`, `autoplay` |
 | `error` | `message`, `chat` |

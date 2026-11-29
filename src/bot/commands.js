@@ -3,6 +3,10 @@ import { UserError } from '../lib/errors.js';
 import { addStickerMetadata, readStickerMetadata, isAnimatedWebp } from '../lib/webp.js';
 import { fold, formatDuration, sha256b64 } from '../lib/util.js';
 import { isVisual, isSound } from './message.js';
+import { parseChannelRef } from '../lib/channel.js';
+
+const MUTE_WORDS = new Set(['mudo', 'sinaudio', 'sinsonido', 'silencio', 'solo']);
+const REMOVE_WORDS = new Set(['quitar', 'borrar', 'off', 'ninguno']);
 
 const MODE_WORDS = {
   crop: 'crop', recortar: 'crop', recorte: 'crop', recortado: 'crop', cuadrado: 'crop', c: 'crop',
@@ -236,6 +240,101 @@ export function buildCommands(bot) {
     },
 
     {
+      name: 'canal',
+      aliases: ['channel', 'alcanal', 'publicar', 'publica'],
+      ownerOnly: true,
+      heavy: true,
+      description: 'Publica un sticker en tu canal de WhatsApp',
+      async run({ m, args }) {
+        // Configurar: «.canal https://whatsapp.com/channel/…» · «.canal quitar»
+        const ref = args.length === 1 ? parseChannelRef(args[0]) : null;
+        if (ref) {
+          const before = bot.config.channel;
+          bot.setChannel(args[0]);
+          let info;
+          try {
+            info = await bot.channelInfo({ fresh: true });
+          } catch (err) {
+            bot.setChannel(before);
+            throw err;
+          }
+          const tip = info.canPost
+            ? `Responde a un sticker, foto, GIF o vídeo con *${p()}canal* y lo publico ahí.`
+            : '⚠️ Pero el número del bot todavía no es administrador: invítalo desde Info del canal › Invitar administradores y acepta en el teléfono del bot.';
+          return bot.reply(m, `📢 Canal guardado: *${info.name || info.id}*.
+${tip}`);
+        }
+        if (args.length === 1 && REMOVE_WORDS.has(fold(args[0]))) {
+          bot.setChannel('');
+          return bot.reply(m, '👌 Quité el canal. Ya no publico en ninguno.');
+        }
+
+        const muted = args.some((a) => MUTE_WORDS.has(fold(a)));
+        const rest = args.filter((a) => !MUTE_WORDS.has(fold(a)));
+        const src = [m.quoted?.media, m.media].find(isVisual);
+
+        // Lo que respondiste (o mandaste con .canal en el pie)
+        if (src) {
+          await bot.react(m, '⏳');
+          let posted;
+          let what = 'el sticker';
+          const entry = src.kind === 'sticker' && src.fileSha256 ? bot.store.sound(src.fileSha256) : null;
+          if (entry) {
+            posted = await bot.postSonoroToChannel(src.fileSha256, { withAudio: !muted });
+            if (!muted) what = 'el sticker sonoro (sticker + su audio)';
+          } else if (src.kind === 'sticker') {
+            const webp = await bot.download(src);
+            posted = await bot.postStickerToChannel(webp, isAnimatedWebp(webp));
+          } else {
+            const { mode, rest: packText } = parseModeArgs(rest);
+            const buffer = await bot.download(src);
+            const st = await bot.cpu(() =>
+              bot.media.createSticker(buffer, { mode, maxSeconds: bot.config.maxStickerSeconds, ...bot.packFor(m, packText), emojis: ['✨'] })
+            );
+            posted = await bot.postStickerToChannel(st.webp, st.animated);
+            bot.store.bump('stickers');
+            bot.events.publish('sticker.created', { chat: posted.channel.id, animated: st.animated, source: 'whatsapp' });
+          }
+          await bot.react(m, '✅');
+          return bot.reply(m, `📢 Publiqué ${what} en *${posted.channel.name || 'tu canal'}*.`);
+        }
+
+        // Un sonoro guardado, por número (el de .sonidos) o por nombre
+        const wanted = rest.join(' ').trim();
+        if (wanted) {
+          const list = bot.store.listSounds();
+          const n = /^\d+$/.test(wanted) ? Number.parseInt(wanted, 10) : NaN;
+          const key = fold(wanted);
+          const item = Number.isFinite(n)
+            ? list[n - 1]
+            : list.find((s) => s.name && fold(s.name) === key) || list.find((s) => s.name && fold(s.name).includes(key));
+          if (!item) {
+            return bot.reply(m, `No encontré el sonoro «${wanted}». Mira la lista con *${p()}sonidos*, o responde a un sticker con *${p()}canal*.`);
+          }
+          await bot.react(m, '⏳');
+          const posted = await bot.postSonoroToChannel(item.sha, { withAudio: !muted });
+          await bot.react(m, '✅');
+          return bot.reply(m, `📢 Publiqué ${item.name ? `*${item.name}*` : 'el sonoro'} en *${posted.channel.name || 'tu canal'}*.`);
+        }
+
+        // Sin nada: cómo está el canal y cómo se usa
+        const info = await bot.channelInfo({ fresh: true });
+        return bot.reply(
+          m,
+          [
+            `📢 Canal: *${info.name || info.id}*${info.subscribers != null ? ` · ${info.subscribers} seguidores` : ''}`,
+            info.canPost ? '✅ El bot es administrador y puede publicar.' : '⚠️ El bot no es administrador: invítalo desde Info del canal › Invitar administradores y acepta en el teléfono del bot.',
+            '',
+            `• Responde a un sticker, foto, GIF o vídeo con *${p()}canal*`,
+            `• *${p()}canal risa* publica el sonoro «risa» · *${p()}canal 3* el n.º 3 de *${p()}sonidos*`,
+            `• Añade *mudo* para publicar solo el sticker, sin su audio`,
+            `• *${p()}canal <enlace>* cambia el canal · *${p()}canal quitar* lo quita`
+          ].join('\n')
+        );
+      }
+    },
+
+    {
       name: 'estado',
       aliases: ['stats', 'info', 'status'],
       description: 'Estadísticas del bot',
@@ -288,6 +387,10 @@ export function menuText(bot) {
     `• *${p}quitarsonido* — responde a un sticker para quitarle el audio`,
     `• *${p}autoaudio on/off* — que suenen solos en este chat`,
     `• *${p}cancelar* — cancela un sonoro a medias`,
+    '',
+    '*📢 Tu canal* (solo el dueño)',
+    `• *${p}canal* — responde a un sticker, foto o vídeo y lo publico en tu canal`,
+    `   _${p}canal risa_ publica un sonoro · _${p}canal mudo_ sin audio`,
     '',
     '*🎙️ Otros*',
     `• *${p}nota* — audio/vídeo → nota de voz`,

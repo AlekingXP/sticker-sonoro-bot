@@ -36,7 +36,7 @@ Este bot lo hace bien:
 | Permisos inexistentes | Solo el creador, un admin del grupo o el dueño pueden quitar un sonido o cambiar la reproducción automática |
 | Dependencias de procedencia dudosa (forks de Baileys con malware) | Solo paquetes oficiales y auditados, versiones fijas, scripts de instalación bloqueados y comprobación anti-forks (ver *Seguridad*) |
 | Sin forma de manejarlo desde fuera | **API de control remoto** con token, avisos firmados y eventos en vivo, para manejarlo desde tu panel (AlexRPJ) |
-| Sin pruebas | **51 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
+| Sin pruebas | **59 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
 
 ---
 
@@ -66,6 +66,18 @@ Prefijos por defecto: `.` `!` `/` `#` (configurable).
 | `.cancelar` | Cancela un sticker sonoro a medias |
 
 > Truco: si haces `.sa` sobre un sticker **que ya existe**, el bot lo vincula **tal cual**. El sticker que ya tienes en favoritos pasa a sonar sin tener que guardar uno nuevo.
+
+### 📢 Tu canal de WhatsApp (solo el dueño)
+| Comando | Qué hace |
+|---|---|
+| `.canal https://whatsapp.com/channel/…` | Guarda tu canal (también con `CHANNEL` en `.env`) |
+| `.canal` | Respondiendo a un **sticker, foto, GIF o vídeo** → lo publica en el canal. Si el sticker es sonoro, publica el sticker y su nota de voz |
+| `.canal risa` · `.canal 3` | Publica el sonoro «risa» o el n.º 3 de `.sonidos` |
+| `.canal mudo` | Igual, pero solo el sticker, sin el audio |
+| `.canal` (sin nada) | Dice qué canal está puesto y si el bot puede publicar |
+| `.canal quitar` | Quita el canal |
+
+Para que el bot pueda publicar, **su número tiene que ser administrador del canal**: en tu teléfono abre el canal › *Info del canal* › *Invitar administradores* › elige el número del bot, y acepta la invitación en el teléfono del bot. En un canal el sticker no suena solo al reenviarlo (el bot no lee los canales), por eso se publica también la nota de voz.
 
 ### 🎙️ Otros
 `.nota` (audio/vídeo → nota de voz) · `.menu` · `.estado` · `.ping`
@@ -138,7 +150,7 @@ El bot trae una **API HTTP opcional** para manejarlo desde un panel web como Ale
 - ver si está conectado y mostrar el **QR** o pedir un **código de vinculación**;
 - **pausar o reanudar** el bot y cambiar ajustes en caliente (paquete, autor, prefijos, límites…);
 - listar, **escuchar**, renombrar y borrar stickers sonoros, o **crearlos desde el panel**;
-- **enviar** textos, stickers y sonoros a cualquier chat o grupo;
+- **enviar** textos, stickers y sonoros a cualquier chat, grupo o **a tu canal**;
 - recibir **avisos firmados** (webhooks) y **eventos en vivo**: conectado/desconectado, QR nuevo, sonoro creado, errores.
 
 Activarla:
@@ -160,6 +172,7 @@ Por seguridad la API viene **apagada**, escucha **solo en tu equipo**, exige un 
 | Variable | Por defecto | Descripción |
 |---|---|---|
 | `OWNER_NUMBERS` | — | Dueños, separados por comas (solo dígitos con código de país) |
+| `CHANNEL` | — | Tu canal de WhatsApp para `.canal` (enlace o `…@newsletter`); el bot debe ser administrador |
 | `PAIRING_NUMBER` | — | Si se define, vincula con código en vez de QR |
 | `PREFIXES` | `.,!,/,#` | Prefijos de comando |
 | `PACK_NAME` / `PACK_AUTHOR` | `Sticker Sonoro Bot` / `{name}` | Metadatos. `{name}` = nombre de quien lo pide |
@@ -202,6 +215,7 @@ src/
     media.js        Imagen/GIF/vídeo → WebP, sticker → imagen/vídeo, audio → nota de voz
     webp.js         Contenedor RIFF/WebP y metadatos EXIF de stickers (JS puro)
     ffmpeg.js       Ejecución de ffmpeg con tiempos límite y sondeo de archivos
+    channel.js      Canal de WhatsApp: enlace/JID, nombre y si el bot es administrador
     store.js        Base de datos JSON con escritura atómica + audios en disco
     util.js         Cola de trabajos, LRU, anti-spam
 examples/          Cliente para AlexRPJ y receptor de avisos
