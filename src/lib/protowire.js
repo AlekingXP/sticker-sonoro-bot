@@ -74,15 +74,30 @@ function asMessage(bytes) {
   }
 }
 
+// De una dirección o ruta de WhatsApp solo se muestra el tipo de archivo («/v/t62.7117-24»): el resto identifica
+// el archivo y no se enseña.
+function mediaKind(p) {
+  const m = String(p).match(/^\/(?:v|o1\/v)\/(t\d+\.\d+-\d+)\//);
+  return m ? ` ${m[1]}` : '';
+}
+
 function showText(s) {
-  if (/^https?:\/\//i.test(s)) return '<url>';
-  if (/^\/[a-z0-9]/i.test(s) && s.length > 20) return '<ruta>';
+  if (/^https?:\/\//i.test(s)) {
+    let kind = '';
+    try {
+      kind = mediaKind(new URL(s).pathname);
+    } catch {
+      kind = '';
+    }
+    return `<url${kind}>`;
+  }
+  if (/^\/[a-z0-9]/i.test(s) && s.length > 20) return `<ruta${mediaKind(s)}>`;
   if (/^[A-Za-z0-9+/=_-]{24,}$/.test(s)) return `<texto ${s.length}>`; // huellas o claves en texto
   return JSON.stringify(s.length > 40 ? `${s.slice(0, 40)}…` : s);
 }
 
 /** Árbol legible: «26 {\n  5 "image/webp"\n  13 1\n  2 <bytes 32>\n}». */
-export function describe(buf, { depth = 0, maxDepth = 8, maxLines = 120 } = {}) {
+export function describe(buf, { depth = 0, maxDepth = 8, maxLines = 120, full = false } = {}) {
   const lines = [];
   const pad = (d) => '  '.repeat(d);
   // Bytes largos repetidos (la misma huella en dos lugares) llevan la misma letra: se ve qué apunta a qué sin
@@ -120,12 +135,12 @@ export function describe(buf, { depth = 0, maxDepth = 8, maxLines = 120 } = {}) 
         const text = asText(f.value);
         const nested = d < maxDepth ? asMessage(f.value) : null;
         // Un texto legible gana; si no, se intenta como mensaje anidado; si no, son bytes.
-        if (text !== null && (!nested || /^[\x20-\x7e]+$/.test(text))) lines.push(`${pad(d)}${f.n} ${showText(text)}`);
+        if (text !== null && (!nested || /^[\x20-\x7e]+$/.test(text))) lines.push(`${pad(d)}${f.n} ${full ? JSON.stringify(text) : showText(text)}`);
         else if (nested) {
           lines.push(`${pad(d)}${f.n} {`);
           walk(nested, d + 1);
           lines.push(`${pad(d)}}`);
-        } else lines.push(`${pad(d)}${f.n} <bytes ${f.value.length}${label(f.value)}>`);
+        } else lines.push(`${pad(d)}${f.n} <bytes ${f.value.length}${label(f.value)}>${full ? ` ${Buffer.from(f.value).toString('hex')}` : ''}`);
       }
     }
   };

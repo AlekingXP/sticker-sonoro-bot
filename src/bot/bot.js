@@ -219,7 +219,7 @@ export class Bot {
     stickerMessage.stickerSentTs = Date.now();
     const { audioMessage } = await prepareWAMessageMedia(
       { audio: voice.ogg, mimetype: 'audio/ogg; codecs=opus', seconds: voice.seconds },
-      opts
+      { ...opts, ...(this.config.soundStickerAudioType !== 'audio' ? { mediaTypeOverride: this.config.soundStickerAudioType } : {}) }
     );
     const pick = { audiokey: audioMessage.mediaKey, sticker: stickerMessage.fileSha256, stickerenc: stickerMessage.fileEncSha256, audio: audioMessage.fileSha256 };
     const link = pick[this.config.soundStickerLink] ?? null;

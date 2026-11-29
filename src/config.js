@@ -35,6 +35,11 @@ export function loadConfig(env = process.env) {
     soundStickerLink: ['audiokey', 'sticker', 'stickerenc', 'audio', 'none'].includes(String(env.SOUND_STICKER_LINK || '').toLowerCase())
       ? String(env.SOUND_STICKER_LINK).toLowerCase()
       : 'audiokey',
+    // Con qué tipo de archivo se sube el audio de un sticker con sonido (cambia la llave con que se cifra).
+    // npm run capturas -- --audio dice cuál usa uno real.
+    soundStickerAudioType: ['audio', 'ptt', 'sticker', 'image', 'video', 'document'].includes(String(env.SOUND_STICKER_AUDIO_TYPE || '').toLowerCase())
+      ? String(env.SOUND_STICKER_AUDIO_TYPE).toLowerCase()
+      : 'audio',
     // false = solo los dueños pueden usar el bot
     publicMode: bool(env.PUBLIC_MODE, true),
     // En chats privados, cualquier foto/vídeo/GIF sin comando se convierte en sticker.

@@ -26,7 +26,7 @@ test('describe un sticker sin mostrar claves ni direcciones', () => {
   assert.match(tree, /5 "image\/webp"/);
   assert.match(tree, /13 1/);
   assert.match(tree, /1 <url>/);
-  assert.match(tree, /8 <ruta>/);
+  assert.match(tree, /8 <ruta t62\.15575-24>/, 'de la ruta solo el tipo de archivo');
   assert.match(tree, /4 <bytes 32>/);
   assert.ok(!tree.includes('mmg.whatsapp.net') && !tree.includes('abcdefghijk'));
 });
@@ -81,4 +81,10 @@ test('un campo que Baileys no conoce se captura aunque no haya sticker', async (
   assert.match(seen[0].kinds.join(), /campos nuevos/);
   assert.match(seen[0].tree, /250 \{/);
   cap.stop();
+});
+
+test('con full se ven todos los valores', () => {
+  const tree = describe(Buffer.from(sticker()), { full: true });
+  assert.match(tree, /1 "https:\/\/mmg\.whatsapp\.net\/v\/t62\/abc\?ccb=1"/);
+  assert.match(tree, /4 <bytes 32> 0909/);
 });
