@@ -27,7 +27,7 @@ export function loadConfig(env = process.env) {
     pairingNumber: String(env.PAIRING_NUMBER || '').replace(/\D/g, ''),
     authDir: path.resolve(env.AUTH_DIR || 'auth'),
     dataDir: path.resolve(env.DATA_DIR || 'data'),
-    // true = el bot comparte número con otro asistente (p. ej. Alex/Aleking en WhatsApp Web): ignora lo que manda
+    // true = el bot comparte número con otro asistente (p. ej. uno en WhatsApp Web): ignora lo que manda
     // esa cuenta desde sus otros dispositivos, para no tomar sus respuestas como órdenes del dueño.
     sharedNumber: bool(env.SHARED_NUMBER, false),
     // En grupos, cualquiera puede usar los comandos del bot aunque PUBLIC_MODE sea false (los del dueño siguen siendo

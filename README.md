@@ -169,12 +169,12 @@ docker compose logs -f      # para ver el QR o el código
 ```
 Los datos persisten en `./bot-data/`.
 
-### En un VPS como servicio (con Aleking al lado)
+### En un VPS como servicio
 ```bash
 sudo git clone https://github.com/AlekingXP/sticker-sonoro-bot /opt/sticker-bot
 sudo bash /opt/sticker-bot/deploy/instalar-vps.sh
 ```
-Instala ffmpeg y Node 22 (de nodejs.org, con su huella comprobada), crea el usuario `stickerbot`, guarda la sesión y los datos en `/var/lib/sticker-bot`, activa la API solo local con un token nuevo y deja el servicio `sticker-bot` encendido. Te pregunta tu número, el del bot y el enlace de tu canal. Si en el VPS está Aleking, le pasa el token para que Alex pueda publicar stickers en tu canal cuando se lo pidas por WhatsApp. El código para vincular sale en `sudo journalctl -u sticker-bot -f`.
+Instala ffmpeg y Node 22 (de nodejs.org, con su huella comprobada), crea el usuario `stickerbot`, guarda la sesión y los datos en `/var/lib/sticker-bot`, activa la API solo local con un token nuevo y deja el servicio `sticker-bot` encendido. Te pregunta tu número, el del bot y el enlace de tu canal. El código para vincular sale en `sudo journalctl -u sticker-bot -f`.
 
 ### Mantenerlo encendido sin Docker
 ```bash
@@ -214,7 +214,7 @@ Por seguridad la API viene **apagada**, escucha **solo en tu equipo**, exige un 
 | `OWNER_NUMBERS` | — | Dueños, separados por comas (solo dígitos con código de país) |
 | `PUBLIC_GROUPS` | `true` | En grupos cualquiera puede usar los comandos aunque `PUBLIC_MODE=false` |
 | `GROUP_GREETING` | `true` | Al entrar a un grupo por su link, saluda y explica cómo usarlo |
-| `SHARED_NUMBER` | `false` | `true` si el bot usa el mismo número que otro asistente (Alex): ignora lo que esa cuenta manda desde sus otros dispositivos |
+| `SHARED_NUMBER` | `false` | `true` si el bot usa el mismo número que otro asistente: ignora lo que esa cuenta manda desde sus otros dispositivos |
 | `CHANNEL` | — | Tu canal de WhatsApp para `.canal` (enlace o `…@newsletter`); el bot debe ser administrador |
 | `PAIRING_NUMBER` | — | Si se define, vincula con código en vez de QR |
 | `PREFIXES` | `.,!,/,#` | Prefijos de comando |

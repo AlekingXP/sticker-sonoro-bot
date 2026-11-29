@@ -124,7 +124,7 @@ export class Bot {
     }
 
     // 4) En privado, foto/GIF/vídeo sin comando → sticker automático
-    // Con número compartido (Alex), solo contesta a sus comandos: una foto suelta es para Alex, no para el bot.
+    // Con número compartido, solo contesta a sus comandos: una foto suelta es para el otro asistente.
     if (!m.isGroup && !m.fromMe && !this.config.sharedNumber && this.config.autoStickerPrivate && ['image', 'gif', 'video'].includes(m.media?.kind)) {
       return this.#runCommand(this.commandIndex.get('s'), m, { name: 's', args: [], argText: '', auto: true });
     }

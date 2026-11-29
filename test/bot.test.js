@@ -449,7 +449,7 @@ test('número compartido: ignora lo que manda la otra sesión de la misma cuenta
   const mark = sock.sent.length;
   await bot.handle(incoming({ chat: DMx, user: OWNER, media: image(fx.files['photo.jpg']) }));
   await bot.handle(incoming({ chat: DMx, user: OWNER, text: 'hola, ¿cómo estás?' }));
-  assert.equal(sock.out(mark).length, 0, 'sin comando no contesta: eso es para Alex');
+  assert.equal(sock.out(mark).length, 0, 'sin comando no contesta: eso es para el otro asistente');
 });
 
 test('la lista de pendientes dice qué chat espera la otra parte del sonoro', async () => {

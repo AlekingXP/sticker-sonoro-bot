@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Instala el bot en un VPS Ubuntu/Debian como servicio (sticker-bot), encendido 24/7, con la API solo local.
-# Si en el VPS está Aleking (/etc/aleking/pc.env), le pasa el token para que Alex publique stickers en tu canal.
 #
 # Uso (una vez):
 #   sudo git clone https://github.com/AlekingXP/sticker-sonoro-bot /opt/sticker-bot
@@ -16,7 +15,6 @@ APP="$(cd "$(dirname "$0")/.." && pwd)"
 DATA=/var/lib/sticker-bot
 SVC=sticker-bot
 ENV_FILE="$APP/.env"
-PC_ENV=/etc/aleking/pc.env
 
 echo "== Paquetes (ffmpeg, git)"
 export DEBIAN_FRONTEND=noninteractive
@@ -77,14 +75,14 @@ ask() { # ask "pregunta" VAR_DE_ENTORNO valor_actual
 [ -f "$ENV_FILE" ] || cp "$APP/.env.example" "$ENV_FILE"
 owner="$(ask "Tu número de WhatsApp (dueño), solo dígitos con lada del país:" OWNER "$(get_kv OWNER_NUMBERS)")"
 bot="$(ask "El número de WhatsApp del BOT (el que se vincula), solo dígitos con lada:" BOT "$(get_kv PAIRING_NUMBER)")"
-shared="$(ask "¿El bot usa el MISMO número que Alex? (s/n):" SHARED "$( [ "$(get_kv SHARED_NUMBER)" = true ] && echo s || true)")"
+shared="$(ask "¿El bot usa el MISMO número que otro asistente tuyo? (s/n):" SHARED "$( [ "$(get_kv SHARED_NUMBER)" = true ] && echo s || true)")"
 channel="$(ask "Enlace de tu canal de WhatsApp (https://whatsapp.com/channel/…), o Enter para ponerlo luego:" CHANNEL "$(get_kv CHANNEL)")"
 set_kv OWNER_NUMBERS "$(echo "$owner" | tr -cd '0-9,')"
 set_kv PAIRING_NUMBER "$(echo "$bot" | tr -cd '0-9')"
 [ -n "$channel" ] && set_kv CHANNEL "$(echo "$channel" | tr -cd 'A-Za-z0-9:/._@-')"
 if [[ "$shared" =~ ^[sSyY1] ]]; then
-  # Mismo número que Alex: el bot no toma las respuestas de Alex como órdenes, solo tú lo usas y las fotos que le
-  # mandes a Alex no se vuelven sticker solas (Alex ignora los comandos del bot: .sa, .canal…).
+  # Mismo número que otro asistente: el bot no toma sus respuestas como órdenes, por privado solo tú lo usas y
+  # las fotos sueltas no se vuelven sticker solas.
   set_kv SHARED_NUMBER true
   set_kv PUBLIC_MODE false
   set_kv AUTO_STICKER_PRIVATE false
@@ -107,17 +105,6 @@ sed "s|@NODE@|$NODE|; s|@APP@|$APP|; s|@DATA@|$DATA|" "$APP/deploy/sticker-bot.s
 systemctl daemon-reload
 systemctl enable $SVC >/dev/null
 systemctl restart $SVC
-
-# ---- Aleking: Alex usa el mismo token para publicar en tu canal ----
-if [ -f "$PC_ENV" ]; then
-  [ -z "$(tail -c1 "$PC_ENV")" ] || echo >> "$PC_ENV"
-  for kv in "ALEKING_STICKERS_URL=http://127.0.0.1:8787" "ALEKING_STICKERS_TOKEN=$token"; do
-    k="${kv%%=*}"
-    if grep -qE "^$k=" "$PC_ENV"; then sed -i "s|^$k=.*|$kv|" "$PC_ENV"; else printf '%s\n' "$kv" >> "$PC_ENV"; fi
-  done
-  systemctl is-active --quiet aleking-pc && systemctl restart aleking-pc || true
-  echo "Alex (Aleking) quedó conectado al bot."
-fi
 
 cat <<EOF
 
