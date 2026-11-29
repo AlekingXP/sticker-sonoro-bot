@@ -9,7 +9,8 @@
  */
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { downloadContentFromMessage } from '@whiskeysockets/baileys';
+import { downloadContentFromMessage, getMediaKeys } from '@whiskeysockets/baileys';
+import { SIDECAR_VARIANTS, streamingSidecar } from '../lib/sidecar.js';
 import { loadEnvAndConfig } from '../config.js';
 import { describe, parseFields } from '../lib/protowire.js';
 
@@ -72,6 +73,26 @@ if (args.includes('--audio')) {
     } catch (err) {
       console.log(`${type.padEnd(9)} ❌ ${String(err?.message || err).slice(0, 80)}`);
     }
+  }
+
+  // La firma de streaming (campo 18 del audio): ¿con cuál receta sale igual que la del sticker real?
+  const real = field(audio, 18)?.value;
+  if (!real) {
+    console.log('\nEl audio real no trae firma de streaming (campo 18).');
+    process.exit(0);
+  }
+  try {
+    const res = await fetch(media.url, { headers: { Origin: 'https://web.whatsapp.com' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const enc = Buffer.from(await res.arrayBuffer());
+    const keys = await getMediaKeys(media.mediaKey, 'audio');
+    console.log(`\nFirma de streaming real: ${Buffer.from(real).length} bytes`);
+    for (const v of Object.keys(SIDECAR_VARIANTS)) {
+      const mine = streamingSidecar(enc, keys, v);
+      console.log(`${v.padEnd(10)} ${mine.equals(Buffer.from(real)) ? '✅ igual' : '❌ distinta'}`);
+    }
+  } catch (err) {
+    console.log(`\nNo pude bajar el archivo cifrado para comparar la firma: ${err.message}`);
   }
   process.exit(0);
 }

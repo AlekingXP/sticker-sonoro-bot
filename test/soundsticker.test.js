@@ -52,6 +52,7 @@ test('el bot arma y manda un sticker con sonido en un solo mensaje', async () =>
     assert.match(tree, /17 \{\n {10}74 \{\n {12}1 1\n {12}2 <bytes 32 #A>/);
     assert.match(tree, /\n {8}7 <bytes 32 #A>/, 'como en uno real: el campo 74 lleva la clave del audio (su campo 7)');
     assert.ok(!/ptt|\n {8}6 1/.test(tree), 'el audio no va como nota de voz');
+    assert.match(tree, /\n {8}18 <bytes 10>/, 'lleva su firma de streaming, como los reales');
 
     const back = proto.Message.decode(raw);
     assert.ok(back.messageContextInfo?.messageSecret?.length === 32);

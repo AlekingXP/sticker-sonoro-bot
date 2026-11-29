@@ -88,3 +88,11 @@ test('con full se ven todos los valores', () => {
   assert.match(tree, /1 "https:\/\/mmg\.whatsapp\.net\/v\/t62\/abc\?ccb=1"/);
   assert.match(tree, /4 <bytes 32> 0909/);
 });
+
+test('firma de streaming: un tramo de 10 bytes por cada 64 KiB', async () => {
+  const { streamingSidecar } = await import('../src/lib/sidecar.js');
+  const keys = { iv: Buffer.alloc(16, 1), macKey: Buffer.alloc(32, 2) };
+  assert.equal(streamingSidecar(Buffer.alloc(13230, 3), keys).length, 10);
+  assert.equal(streamingSidecar(Buffer.alloc(200_000, 3), keys).length, 40);
+  assert.notDeepEqual(streamingSidecar(Buffer.alloc(100, 3), keys, 'ivBody'), streamingSidecar(Buffer.alloc(100, 3), keys, 'body'));
+});

@@ -40,6 +40,10 @@ export function loadConfig(env = process.env) {
     soundStickerAudioType: ['audio', 'ptt', 'sticker', 'image', 'video', 'document'].includes(String(env.SOUND_STICKER_AUDIO_TYPE || '').toLowerCase())
       ? String(env.SOUND_STICKER_AUDIO_TYPE).toLowerCase()
       : 'audio',
+    // Firma de streaming del audio (campo 18, como en los reales): ivBody (por defecto), ivBodyMac, body, bodyMac o none.
+    soundStickerSidecar: ['ivbody', 'ivbodymac', 'body', 'bodymac', 'none'].includes(String(env.SOUND_STICKER_SIDECAR || '').toLowerCase())
+      ? { ivbody: 'ivBody', ivbodymac: 'ivBodyMac', body: 'body', bodymac: 'bodyMac', none: 'none' }[String(env.SOUND_STICKER_SIDECAR).toLowerCase()]
+      : 'ivBody',
     // false = solo los dueños pueden usar el bot
     publicMode: bool(env.PUBLIC_MODE, true),
     // En chats privados, cualquier foto/vídeo/GIF sin comando se convierte en sticker.

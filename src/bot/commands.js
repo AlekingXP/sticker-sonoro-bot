@@ -353,6 +353,18 @@ ${tip}`);
     },
 
     {
+      name: 'repetir',
+      aliases: ['replay', 'repite'],
+      ownerOnly: true,
+      description: 'Reenvía tal cual el último sticker con sonido capturado (prueba)',
+      async run({ m }) {
+        const ok = await bot.replayCapturedSoundSticker(m.chat);
+        if (!ok) return bot.reply(m, `No tengo ningún sticker con sonido capturado. Usa *${p()}captura* y reenvíame uno.`);
+        return bot.react(m, '✅');
+      }
+    },
+
+    {
       name: 'captura',
       aliases: ['capturar', 'capture', 'debugsticker'],
       ownerOnly: true,

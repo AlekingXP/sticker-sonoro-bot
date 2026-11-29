@@ -5,7 +5,9 @@
  * No depende de la conexión: recibe el socket con `attach(sock)`, así sobrevive a las
  * reconexiones y se puede probar con un socket falso.
  */
-import { isJidBroadcast, isJidNewsletter, jidNormalizedUser, prepareWAMessageMedia, generateMessageIDV2, proto } from '@whiskeysockets/baileys';
+import { isJidBroadcast, isJidNewsletter, jidNormalizedUser, prepareWAMessageMedia, generateMessageIDV2, getMediaKeys, proto } from '@whiskeysockets/baileys';
+import { readFile } from 'node:fs/promises';
+import { streamingSidecar } from '../lib/sidecar.js';
 import { buildSoundStickerMessage, installRawEncode } from '../lib/soundsticker.js';
 import * as mediaLib from '../lib/media.js';
 import { UserError } from '../lib/errors.js';
@@ -217,10 +219,24 @@ export class Bot {
       opts
     );
     stickerMessage.stickerSentTs = Date.now();
+    // Se guarda el archivo cifrado del audio al subirlo: hace falta para su firma de streaming.
+    let audioEnc = null;
+    const audioType = this.config.soundStickerAudioType;
     const { audioMessage } = await prepareWAMessageMedia(
       { audio: voice.ogg, mimetype: 'audio/ogg; codecs=opus', seconds: voice.seconds },
-      { ...opts, ...(this.config.soundStickerAudioType !== 'audio' ? { mediaTypeOverride: this.config.soundStickerAudioType } : {}) }
+      {
+        ...opts,
+        ...(audioType !== 'audio' ? { mediaTypeOverride: audioType } : {}),
+        upload: async (encFilePath, info) => {
+          audioEnc = await readFile(encFilePath).catch(() => null);
+          return this.sock.waUploadToServer(encFilePath, info);
+        }
+      }
     );
+    const sidecar = this.config.soundStickerSidecar;
+    if (sidecar !== 'none' && audioEnc && audioMessage.mediaKey) {
+      audioMessage.streamingSidecar = streamingSidecar(audioEnc, await getMediaKeys(audioMessage.mediaKey, audioType), sidecar);
+    }
     const pick = { audiokey: audioMessage.mediaKey, sticker: stickerMessage.fileSha256, stickerenc: stickerMessage.fileEncSha256, audio: audioMessage.fileSha256 };
     const link = pick[this.config.soundStickerLink] ?? null;
     const message = buildSoundStickerMessage(proto, { stickerMessage, audioMessage, link });
@@ -229,6 +245,34 @@ export class Bot {
     this.sentIds.set(id, true);
     this.sentCache.set(id, message); // por si alguien pide reintento
     return { key: { remoteJid: jid, fromMe: true, id }, message };
+  }
+
+  /**
+   * Reenvía tal cual el último sticker con sonido capturado con .captura (con sus mismas claves y archivos):
+   * si este suena y el nuestro no, la diferencia está en cómo armamos el nuestro.
+   */
+  async replayCapturedSoundSticker(jid) {
+    const { readdir } = await import('node:fs/promises');
+    const { parseFields } = await import('../lib/protowire.js');
+    const dir = this.capture.dir;
+    const files = (await readdir(dir).catch(() => [])).filter((f) => f.endsWith('.bin')).sort().reverse();
+    for (const f of files) {
+      const raw = await readFile(path.join(dir, f));
+      const wrap = parseFields(raw).find((x) => x.n === 134 && x.type === 'bytes');
+      if (!wrap) continue;
+      const innerMsg = parseFields(wrap.value).find((x) => x.n === 1 && x.type === 'bytes');
+      const stickerMessage = innerMsg ? proto.Message.decode(innerMsg.value).stickerMessage : null;
+      installRawEncode(proto);
+      const view = Object.create({ stickerMessage });
+      view.messageContextInfo = { messageSecret: (await import('node:crypto')).randomBytes(32) };
+      view[Symbol.for('sticker-sonoro-bot.rawFields')] = [{ n: 134, bytes: wrap.value }];
+      const id = generateMessageIDV2(this.sock.user?.id);
+      await this.sock.relayMessage(jid, view, { messageId: id });
+      this.sentIds.set(id, true);
+      this.sentCache.set(id, view);
+      return true;
+    }
+    return false;
   }
 
   /** Envía un sticker sonoro guardado (sticker + su nota de voz citándolo) a un chat. */
