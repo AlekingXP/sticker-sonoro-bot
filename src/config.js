@@ -1,0 +1,53 @@
+import { existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const list = (v, def = '') => String(v ?? def).split(',').map((s) => s.trim()).filter(Boolean);
+const bool = (v, def) => (v === undefined || v === '' ? def : /^(1|true|yes|si|sí|on)$/i.test(String(v).trim()));
+const num = (v, def) => {
+  if (v === undefined || v === '') return def;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : def;
+};
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+
+export function loadConfig(env = process.env) {
+  return {
+    botName: env.BOT_NAME || 'Sticker Sonoro Bot',
+    prefixes: list(env.PREFIXES, '.,!,/,#'),
+    // Números (solo dígitos, con código de país) con permisos de dueño.
+    owners: list(env.OWNER_NUMBERS).map((n) => n.replace(/\D/g, '')).filter(Boolean),
+    // Metadatos de los stickers. {name} se reemplaza por el nombre de quien lo pide.
+    packName: env.PACK_NAME || 'Sticker Sonoro Bot',
+    packAuthor: env.PACK_AUTHOR || '{name}',
+    // Si se define, se vincula con código de 8 dígitos en vez de QR.
+    pairingNumber: String(env.PAIRING_NUMBER || '').replace(/\D/g, ''),
+    authDir: path.resolve(env.AUTH_DIR || 'auth'),
+    dataDir: path.resolve(env.DATA_DIR || 'data'),
+    // false = solo los dueños pueden usar el bot
+    publicMode: bool(env.PUBLIC_MODE, true),
+    // En chats privados, cualquier foto/vídeo/GIF sin comando se convierte en sticker.
+    autoStickerPrivate: bool(env.AUTO_STICKER_PRIVATE, true),
+    // Reproducir el audio de los stickers sonoros automáticamente (valor por defecto de cada chat).
+    autoPlayDefault: bool(env.AUTO_PLAY_DEFAULT, true),
+    maxStickerSeconds: clamp(num(env.MAX_STICKER_SECONDS, 10), 1, 10),
+    maxAudioSeconds: clamp(num(env.MAX_AUDIO_SECONDS, 30), 1, 600),
+    maxDownloadMB: clamp(num(env.MAX_DOWNLOAD_MB, 50), 1, 500),
+    pendingTimeoutSec: clamp(num(env.PENDING_TIMEOUT_SEC, 120), 15, 3600),
+    playCooldownSec: clamp(num(env.PLAY_COOLDOWN_SEC, 3), 0, 3600),
+    userCooldownSec: clamp(num(env.USER_COOLDOWN_SEC, 3), 0, 3600),
+    maxJobs: clamp(num(env.MAX_JOBS, Math.min(4, os.availableParallelism?.() || os.cpus().length || 1)), 1, 32),
+    normalizeAudio: bool(env.NORMALIZE_AUDIO, true),
+    trimSilence: bool(env.TRIM_SILENCE, true),
+    reactions: bool(env.REACTIONS, true),
+    ffmpegPath: env.FFMPEG_PATH || '',
+    logLevel: env.LOG_LEVEL || 'info',
+    baileysLogLevel: env.BAILEYS_LOG_LEVEL || 'silent'
+  };
+}
+
+/** Carga .env (si existe) y devuelve la configuración. */
+export function loadEnvAndConfig(file = '.env') {
+  if (existsSync(file) && typeof process.loadEnvFile === 'function') process.loadEnvFile(file);
+  return loadConfig(process.env);
+}

@@ -1,0 +1,302 @@
+/** Definición de comandos. Cada comando recibe { bot, m, args, argText }. */
+import { UserError } from '../lib/errors.js';
+import { addStickerMetadata, readStickerMetadata, isAnimatedWebp } from '../lib/webp.js';
+import { fold, formatDuration, sha256b64 } from '../lib/util.js';
+import { isVisual, isSound } from './message.js';
+
+const MODE_WORDS = {
+  crop: 'crop', recortar: 'crop', recorte: 'crop', recortado: 'crop', cuadrado: 'crop', c: 'crop',
+  circle: 'circle', circulo: 'circle', redondo: 'circle', round: 'circle', r: 'circle',
+  normal: 'contain', completo: 'contain', full: 'contain'
+};
+
+/** Extrae el modo (".s crop", ".s -c", ".s circulo") y deja el resto como texto. */
+export function parseModeArgs(args) {
+  let mode = 'contain';
+  const rest = [];
+  args.forEach((arg, i) => {
+    const flag = arg.startsWith('-');
+    const word = MODE_WORDS[fold(arg).replace(/^-+/, '')];
+    if (word && (flag || (i === 0 && rest.length === 0))) mode = word;
+    else rest.push(arg);
+  });
+  return { mode, rest: rest.join(' ').trim() };
+}
+
+export function buildCommands(bot) {
+  const p = () => bot.prefix;
+
+  return [
+    {
+      name: 'menu',
+      aliases: ['help', 'ayuda', 'comandos', 'start', 'inicio'],
+      description: 'Muestra esta ayuda',
+      run: ({ m }) => bot.reply(m, menuText(bot))
+    },
+
+    {
+      name: 's',
+      aliases: ['sticker', 'stiker', 'stk', 'st', 'fsticker'],
+      heavy: true,
+      description: 'Foto/GIF/vídeo → sticker',
+      async run({ m, args, auto }) {
+        const src = [m.media, m.quoted?.media].find(isVisual);
+        if (!src) {
+          if (isSound(m.media) || isSound(m.quoted?.media)) {
+            throw new UserError(`Eso es un audio 🎵. Para un sticker con sonido usa *${p()}sa* (mira *${p()}menu*).`);
+          }
+          return bot.reply(m, `📌 Envía o responde a una *foto, GIF o vídeo* con *${p()}s*\nEj.: _${p()}s_, _${p()}s crop_, _${p()}s circulo_, _${p()}s Mi pack|Mi nombre_`);
+        }
+        const { mode, rest } = parseModeArgs(args);
+        await bot.react(m, '⏳');
+        const buffer = await bot.download(src);
+        const st = await bot.cpu(() =>
+          bot.media.createSticker(buffer, { mode, maxSeconds: bot.config.maxStickerSeconds, ...bot.packFor(m, rest), emojis: ['✨'] })
+        );
+        await bot.sendSticker(m, st.webp, st.animated);
+        bot.store.bump('stickers');
+        // Si era un sticker sonoro, el nuevo conserva el sonido.
+        if (src.kind === 'sticker' && src.fileSha256) await bot.store.copySound(src.fileSha256, sha256b64(st.webp), st.webp);
+        await bot.react(m, '✅');
+        if (st.cut && !auto) await bot.reply(m, `✂️ Lo recorté a ${bot.config.maxStickerSeconds}s: es el máximo que WhatsApp permite en stickers animados.`);
+      }
+    },
+
+    {
+      name: 'sa',
+      aliases: ['sonoro', 'stickersonoro', 'ssonoro', 'stickeraudio', 'audiosticker', 'sas', 'ss'],
+      heavy: true,
+      description: 'Sticker sonoro (sticker + audio que suena al enviarlo)',
+      async run({ m, args }) {
+        const { mode, rest } = parseModeArgs(args);
+        const name = rest.slice(0, 40) || null;
+        const candidates = [m.media, m.quoted?.media].filter(Boolean);
+        const visualMedia = candidates.find(isVisual) || null;
+        const soundMedia = candidates.find(isSound) || null;
+
+        if (!visualMedia && !soundMedia) {
+          return bot.reply(
+            m,
+            [
+              '🔊 *Sticker sonoro* — elige una forma:',
+              `1️⃣ Responde a un *vídeo con sonido* con *${p()}sa* → listo en un paso.`,
+              `2️⃣ Responde a una *foto, GIF o sticker* con *${p()}sa* y después envía el *audio*.`,
+              `3️⃣ Responde a un *audio/nota de voz* con *${p()}sa* y después envía la *imagen*.`,
+              `Opcional: _${p()}sa nombre_ · _${p()}sa circulo_ · _${p()}sa crop_`
+            ].join('\n')
+          );
+        }
+
+        await bot.react(m, '⏳');
+        const visual = visualMedia ? { media: visualMedia, buffer: await bot.download(visualMedia) } : null;
+        let audio = soundMedia ? { media: soundMedia, buffer: await bot.download(soundMedia) } : null;
+        if (visual && !audio && visualMedia.kind === 'video' && (await bot.media.hasAudioTrack(visual.buffer))) {
+          audio = { media: visualMedia, buffer: visual.buffer };
+        }
+
+        if (visual && audio) return bot.createSonoro(m, { visual, audio, name, mode });
+
+        const secs = bot.config.pendingTimeoutSec;
+        if (visual) {
+          bot.startPending(m, { need: 'audio', visual, name, mode });
+          await bot.react(m, '🎙️');
+          return bot.reply(m, `🎙️ ¡Listo! Ahora *envía el audio* (nota de voz, canción o vídeo con sonido) en los próximos ${secs}s.\nEscribe *${p()}cancelar* para salir.`);
+        }
+        bot.startPending(m, { need: 'visual', audio, name, mode });
+        await bot.react(m, '🖼️');
+        return bot.reply(m, `🖼️ ¡Tengo el audio! Ahora *envía la foto, GIF, vídeo o sticker* en los próximos ${secs}s.\nEscribe *${p()}cancelar* para salir.`);
+      }
+    },
+
+    {
+      name: 'cancelar',
+      aliases: ['cancel', 'salir'],
+      description: 'Cancela un sticker sonoro a medias',
+      run: ({ m }) =>
+        bot.reply(m, bot.clearPending(bot.pendingKey(m)) ? '👌 Cancelado.' : 'No tienes nada pendiente.')
+    },
+
+    {
+      name: 'take',
+      aliases: ['robar', 'wm', 'steal', 'renombrar'],
+      heavy: true,
+      description: 'Cambia paquete/autor de un sticker',
+      async run({ m, argText }) {
+        const src = [m.quoted?.media, m.media].find((x) => x?.kind === 'sticker');
+        if (!src) return bot.reply(m, `📌 Responde a un *sticker* con *${p()}take Paquete|Autor*`);
+        await bot.react(m, '⏳');
+        const buffer = await bot.download(src);
+        const emojis = readStickerMetadata(buffer)?.emojis;
+        let webp;
+        try {
+          webp = addStickerMetadata(buffer, { ...bot.packFor(m, argText), emojis });
+        } catch {
+          throw new UserError('Ese sticker tiene un formato raro y no lo puedo modificar.');
+        }
+        await bot.sendSticker(m, webp, isAnimatedWebp(webp));
+        const kept = src.fileSha256 ? await bot.store.copySound(src.fileSha256, sha256b64(webp), webp) : null;
+        await bot.react(m, '✅');
+        if (kept) await bot.reply(m, '🔊 Conservé su sonido: el nuevo sticker también suena.');
+      }
+    },
+
+    {
+      name: 'toimg',
+      aliases: ['img', 'imagen', 'tovid', 'tovideo', 'aimg'],
+      heavy: true,
+      description: 'Sticker → imagen (o vídeo si es animado)',
+      async run({ m }) {
+        const src = [m.quoted?.media, m.media].find((x) => x?.kind === 'sticker');
+        if (!src) return bot.reply(m, `📌 Responde a un *sticker* con *${p()}toimg*`);
+        await bot.react(m, '⏳');
+        const buffer = await bot.download(src);
+        const out = await bot.cpu(() => bot.media.stickerToMedia(buffer));
+        if (out.kind === 'image') await bot.send(m.chat, { image: out.buffer, mimetype: 'image/jpeg' }, bot.sendOptions(m));
+        else await bot.send(m.chat, { video: out.buffer, gifPlayback: true, mimetype: 'video/mp4' }, bot.sendOptions(m));
+        await bot.react(m, '✅');
+      }
+    },
+
+    {
+      name: 'nota',
+      aliases: ['ptt', 'vn', 'tovn', 'voz', 'toaudio', 'audio'],
+      heavy: true,
+      description: 'Audio/vídeo → nota de voz',
+      async run({ m }) {
+        const src = [m.quoted?.media, m.media].find((x) => isSound(x) || x?.kind === 'video');
+        if (!src) return bot.reply(m, `📌 Responde a un *audio o vídeo* con *${p()}nota*`);
+        await bot.react(m, '⏳');
+        const buffer = await bot.download(src);
+        const cfg = bot.config;
+        const voice = await bot.cpu(() =>
+          bot.media.toVoiceNote(buffer, { maxSeconds: Math.max(cfg.maxAudioSeconds, 300), normalize: cfg.normalizeAudio, trimSilence: false })
+        );
+        await bot.sendVoice(m, voice);
+        await bot.react(m, '✅');
+      }
+    },
+
+    {
+      name: 'sonidos',
+      aliases: ['lista', 'sounds', 'listasonidos', 'missonidos', 'sonoros'],
+      description: 'Lista los stickers sonoros (y reenvía uno con su número)',
+      async run({ m, args }) {
+        const list = m.isGroup
+          ? bot.store.listSounds((s) => s.chat === m.chat)
+          : bot.store.listSounds((s) => bot.sameUser(m, s) || s.chat === m.chat);
+        if (!list.length) return bot.reply(m, `Aún no hay stickers sonoros aquí. Crea uno con *${p()}sa* 🔊`);
+        const n = Number.parseInt(args[0], 10);
+        if (Number.isFinite(n)) {
+          const item = list[n - 1];
+          if (!item) return bot.reply(m, `No existe el n.º ${n}. Hay ${list.length}.`);
+          const webp = await bot.store.readSticker(item);
+          let quoted = m.msg;
+          if (webp) quoted = (await bot.sendSticker(m, webp, isAnimatedWebp(webp))) || m.msg;
+          await bot.sendVoice(m, await bot.store.readSoundAudio(item), quoted);
+          return;
+        }
+        const lines = list.slice(0, 30).map((s, i) => `${i + 1}. ${s.name ? `*${s.name}*` : '_sin nombre_'} · ${s.seconds}s · ▶️ ${s.plays}`);
+        if (list.length > 30) lines.push(`… y ${list.length - 30} más`);
+        return bot.reply(m, `🔊 *Stickers sonoros* (${list.length})\n${lines.join('\n')}\n\n_${p()}sonidos 3_ reenvía el n.º 3 para guardarlo en favoritos.`);
+      }
+    },
+
+    {
+      name: 'quitarsonido',
+      aliases: ['unlink', 'delsonido', 'borrarsonido', 'sinsonido', 'desvincular'],
+      description: 'Quita el sonido de un sticker',
+      async run({ m }) {
+        const src = [m.quoted?.media, m.media].find((x) => x?.kind === 'sticker');
+        if (!src?.fileSha256) return bot.reply(m, `📌 Responde a un *sticker sonoro* con *${p()}quitarsonido*`);
+        const entry = bot.store.sound(src.fileSha256);
+        if (!entry) return bot.reply(m, 'Ese sticker no tiene sonido vinculado.');
+        if (!(await bot.canManage(m, entry))) return bot.reply(m, '🔒 Solo quien lo creó, un admin del grupo o el dueño del bot puede quitarlo.');
+        await bot.store.removeSound(src.fileSha256);
+        return bot.reply(m, '🔇 Sonido eliminado de ese sticker.');
+      }
+    },
+
+    {
+      name: 'autoaudio',
+      aliases: ['autosonido', 'autoplay'],
+      description: 'Activa/desactiva que los stickers sonoros suenen solos en este chat',
+      async run({ m, args }) {
+        const arg = fold(args[0] || '');
+        const current = bot.autoPlayEnabled(m.chat);
+        if (!['on', 'off', 'si', 'no', '1', '0', 'activar', 'desactivar'].includes(arg)) {
+          return bot.reply(m, `🔊 Reproducción automática: *${current ? 'activada' : 'desactivada'}*.\nUsa *${p()}autoaudio on* u *${p()}autoaudio off*.`);
+        }
+        if (m.isGroup && !(bot.isOwner(m) || (await bot.isAdmin(m)))) {
+          return bot.reply(m, '🔒 En grupos solo los admins pueden cambiar esto.');
+        }
+        const on = ['on', 'si', '1', 'activar'].includes(arg);
+        bot.store.setChat(m.chat, { autoplay: on });
+        return bot.reply(m, on ? '🔊 Los stickers sonoros sonarán solos en este chat.' : '🔇 Listo, los stickers sonoros ya no sonarán aquí.');
+      }
+    },
+
+    {
+      name: 'estado',
+      aliases: ['stats', 'info', 'status'],
+      description: 'Estadísticas del bot',
+      run: ({ m }) => {
+        const st = bot.store.data.stats;
+        const mem = process.memoryUsage().rss / 1024 / 1024;
+        return bot.reply(
+          m,
+          [
+            `🤖 *${bot.config.botName}*`,
+            `⏱️ Activo: ${formatDuration(Date.now() - bot.startedAt)}`,
+            `🖼️ Stickers creados: ${st.stickers}`,
+            `🔊 Sonoros: ${Object.keys(bot.store.data.sounds).length} · reproducidos: ${st.plays}`,
+            `⚙️ Cola: ${bot.cpu.active()} en curso, ${bot.cpu.pending()} en espera · RAM ${mem.toFixed(0)} MB`,
+            `🔁 Autoaudio aquí: ${bot.autoPlayEnabled(m.chat) ? 'on' : 'off'}`
+          ].join('\n')
+        );
+      }
+    },
+
+    {
+      name: 'ping',
+      aliases: ['p'],
+      description: 'Comprueba que el bot responde',
+      run: ({ m }) => {
+        const ts = Number(m.msg.messageTimestamp || 0) * 1000;
+        const lag = ts ? `${Math.max(0, Date.now() - ts)} ms` : 'ok';
+        return bot.reply(m, `🏓 Pong (${lag})`);
+      }
+    }
+  ];
+}
+
+export function menuText(bot) {
+  const p = bot.prefix;
+  return [
+    `🎨 *${bot.config.botName}*`,
+    '',
+    '*🖼️ Stickers*',
+    `• *${p}s* — envía o responde a una foto, GIF o vídeo`,
+    `   _${p}s crop_ recorta · _${p}s circulo_ redondo · _${p}s Pack|Autor_`,
+    `• *${p}take Pack|Autor* — cambia el paquete/autor de un sticker`,
+    `• *${p}toimg* — sticker → imagen (o vídeo si es animado)`,
+    '',
+    '*🔊 Stickers sonoros*',
+    `• *${p}sa* — responde a un vídeo con sonido y listo`,
+    `   o a una foto/GIF/sticker/audio y te pido la otra parte`,
+    `   _${p}sa nombre_ le pone nombre · _${p}sa circulo_ redondo`,
+    `• *${p}sonidos* — lista (_${p}sonidos 2_ reenvía el n.º 2)`,
+    `• *${p}quitarsonido* — responde a un sticker para quitarle el audio`,
+    `• *${p}autoaudio on/off* — que suenen solos en este chat`,
+    `• *${p}cancelar* — cancela un sonoro a medias`,
+    '',
+    '*🎙️ Otros*',
+    `• *${p}nota* — audio/vídeo → nota de voz`,
+    `• *${p}estado* · *${p}ping*`,
+    '',
+    '💡 Guarda tus stickers sonoros en ⭐ favoritos: cuando alguien los envíe en un chat con el bot, sonarán automáticamente.',
+    bot.config.autoStickerPrivate ? '💡 Por privado, cualquier foto o vídeo que me mandes se vuelve sticker.' : ''
+  ]
+    .filter((l, i, arr) => !(l === '' && arr[i - 1] === '') && !(l === '' && i === arr.length - 1))
+    .join('\n')
+    .trim();
+}
