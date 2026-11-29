@@ -2,27 +2,35 @@
 
 Bot de WhatsApp para crear **stickers estáticos, animados y _sonoros_** que cumplen al 100 % las especificaciones de WhatsApp (Android, iPhone y Web).
 
-> **Sticker sonoro** = un sticker con un audio vinculado. Cuando alguien envía ese sticker en un chat donde está el bot, el bot responde al instante con su **nota de voz**. Guárdalo en ⭐ favoritos y úsalo como un botón de sonido.
+> **Sticker con sonido** = un solo sticker con su audio adentro, el formato nuevo de WhatsApp (noviembre 2026): sale con el ícono de la bocina 🔈 y suena al tocarlo, en cualquier chat. **El bot los crea aunque tu iPhone todavía no tenga la opción.**
 
 ---
 
-## ⚠️ Antes de empezar: cómo funcionan de verdad los "stickers con audio"
+## 🔊 Cómo funcionan los stickers con sonido
 
-WhatsApp **no permite meter sonido dentro de un sticker**: un sticker es una imagen WebP, sin pista de audio. Ninguna app ni bot puede cambiar eso. Lo que hacen las apps de "stickers con audio" es mandar el sticker y luego un audio.
+WhatsApp empezó a sacar stickers con sonido propios: se crean desde un video en *Crear sticker › Agregar sonido* y suenan al tocar la bocina. Llegan poco a poco (en Android con la beta 2.26.41.3 o posterior; en iPhone solo a algunas cuentas), así que mucha gente todavía no puede crearlos. **Este bot sí puede**, desde cualquier teléfono:
 
-Este bot lo hace bien:
+1. Le mandas un video con `.sa nombre` (o una foto y luego el audio).
+2. El bot hace el sticker y el audio y los manda **juntos en un solo mensaje**, igual que uno hecho en WhatsApp: con la bocina, y se guarda en ⭐ favoritos con su sonido.
 
-1. Crea el sticker (o usa uno que ya tengas) y guarda su **huella SHA-256**, la misma que WhatsApp pone en cada mensaje de sticker.
-2. Cuando **cualquiera** reenvía ese sticker (desde favoritos, reenviado, etc.), el bot reconoce la huella **sin descargar nada** y responde citándolo con la nota de voz.
-3. La nota de voz es real: OGG/Opus mono, con **forma de onda** y duración. Se ve igual que una grabada con el micrófono.
+**Cómo lo logramos.** Baileys, la librería del bot, todavía no conoce ese formato (su última versión es de julio de 2026). Con `.captura` miramos cómo viene uno real por dentro y lo armamos igual (`src/lib/soundsticker.js`):
 
-**Límite honesto:** solo suena en chats donde esté el bot (grupos donde lo hayas añadido o chats con su número). Fuera de ellos es un sticker normal.
+```
+Message
+ ├─ 35  messageContextInfo { messageSecret }
+ └─ 134 (nuevo) { 1: Message
+        └─ 26 stickerMessage { …el sticker de siempre…
+               └─ 26 (nuevo) audioMessage { audio/ogg; codecs=opus · sus propias claves · 18 streamingSidecar
+                      └─ 17 contextInfo { 74 (nuevo) { 1: 1, 2: la clave (mediaKey) del mismo audio } } } } }
+```
 
-### 🆕 Los «stickers con sonido» nuevos de WhatsApp (noviembre 2026)
+- El audio se cifra y se sube como audio normal (llaves de audio, ruta `t62.7114`), sin `ptt` ni forma de onda.
+- La firma de streaming (`streamingSidecar`) se calcula como WhatsApp: HMAC-SHA256 por tramos de 64 KiB de IV + archivo cifrado (con su firma final), primeros 10 bytes (`src/lib/sidecar.js`).
+- Como protobufjs no escribe campos que no conoce, los campos nuevos se escriben como bytes ya armados.
 
-WhatsApp empezó a probar stickers con sonido propios: se crean desde un video en *Crear sticker › Agregar sonido* y suenan al tocar el ícono de audio. Hoy están en beta y llegan poco a poco: en Android con la beta 2.26.41.3 o posterior, y en iPhone solo a algunos (beta 26.46.10.70 de TestFlight y unas cuentas de la App Store). Si tu iPhone todavía no tiene la opción, no puedes crearlos.
+**Si el formato nuevo falla** (por ejemplo, si WhatsApp lo cambia), el bot manda en automático el modo clásico: el sticker y su nota de voz. Ese modo funciona en cualquier versión. Con `SOUND_STICKER_MODE=clasico` siempre se usa el clásico. En el modo clásico, el bot reconoce la huella del sticker cuando alguien lo reenvía en un chat donde está el bot y contesta con su nota de voz.
 
-Baileys, la librería que usa el bot, todavía no conoce ese formato nuevo (su última versión es de julio de 2026), así que el bot no puede mandar *ese* tipo de mensaje. Este bot sigue funcionando igual y en cualquier teléfono: crea el sticker y manda su nota de voz. Así tienes stickers con sonido en el iPhone aunque WhatsApp no te deje crearlos, y quien no tenga la versión nueva también los oye. Cuando Baileys lo soporte, se puede agregar el formato nuevo.
+**En canales** se publica sticker + nota de voz: en los canales los archivos no van cifrados y el formato nuevo no está probado ahí.
 
 ---
 
@@ -42,7 +50,7 @@ Baileys, la librería que usa el bot, todavía no conoce ese formato nuevo (su �
 | Permisos inexistentes | Solo el creador, un admin del grupo o el dueño pueden quitar un sonido o cambiar la reproducción automática |
 | Dependencias de procedencia dudosa (forks de Baileys con malware) | Solo paquetes oficiales y auditados, versiones fijas, scripts de instalación bloqueados y comprobación anti-forks (ver *Seguridad*) |
 | Sin forma de manejarlo desde fuera | **API de control remoto** con token, avisos firmados y eventos en vivo, para manejarlo desde tu panel (AlexRPJ) |
-| Sin pruebas | **59 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
+| Sin pruebas | **71 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
 
 ---
 
@@ -62,7 +70,7 @@ Prefijos por defecto: `.` `!` `/` `#` (configurable).
 ### 🔊 Stickers sonoros
 | Comando | Qué hace |
 |---|---|
-| `.sa` | Respondiendo a un **vídeo con sonido** → sticker + audio en un paso |
+| `.sa` | Respondiendo a un **vídeo con sonido** → **sticker con sonido** (un solo mensaje con bocina) en un paso |
 | `.sa` | Respondiendo a una **foto, GIF o sticker** → el bot te pide el audio (nota de voz, canción o vídeo) |
 | `.sa` | Respondiendo a un **audio** → el bot te pide la imagen |
 | `.sa nombre` · `.sa circulo` | Ponle nombre · hazlo redondo |
@@ -85,13 +93,16 @@ Prefijos por defecto: `.` `!` `/` `#` (configurable).
 
 Para que el bot pueda publicar, **su número tiene que ser administrador del canal**: en tu teléfono abre el canal › *Info del canal* › *Invitar administradores* › elige el número del bot, y acepta la invitación en el teléfono del bot. En un canal el sticker no suena solo al reenviarlo (el bot no lee los canales), por eso se publica también la nota de voz.
 
-### 🧪 En prueba: stickers con sonido de WhatsApp (solo el dueño para `.captura`)
+### 🛠️ Herramientas del dueño (para estudiar formatos nuevos de WhatsApp)
 | Comando | Qué hace |
 |---|---|
-| `.nativo` | Responde a un sticker sonoro hecho con `.sa`: lo manda como **un solo** sticker con sonido, el formato nuevo de WhatsApp (ícono de bocina) |
-| `.captura` | Durante 3 minutos describe cómo viene por dentro un sticker que le reenvíes (para estudiar formatos nuevos) |
+| `.captura` | Durante 3 minutos describe cómo viene por dentro un sticker que le reenvíes, incluso los campos que Baileys no conoce. Lo guarda en `data/capturas/` |
+| `.prueba` | Responde a un sticker sonoro: manda 3 variantes (sticker real + tu audio, tu sticker + audio real, todo tuyo) y revisa la firma de streaming |
+| `.repetir` · `.repetir audio` · `.repetir sticker` | Reenvía el sticker con sonido capturado, tal cual o mezclado con el tuyo |
+| `.nativo` | Responde a un sticker sonoro: lo manda como sticker con sonido |
 
-`SOUND_STICKER_LINK` (en `.env`) elige qué va en el campo 74 del audio: `audiokey` (la clave del audio, como en los reales; por defecto), `sticker`, `stickerenc`, `audio` o `none`. `npm run capturas` vuelve a describir las capturas guardadas.
+`npm run capturas` vuelve a describir las capturas (`-- --todo` con todos los valores, `-- --audio` prueba con qué llave se baja el audio y compara la firma de streaming).
+Ajustes finos en `.env`: `SOUND_STICKER_MODE` (nativo/clasico), `SOUND_STICKER_LINK` (qué va en el campo 74; `audiokey` por defecto), `SOUND_STICKER_SIDECAR` (`ivBodyMac` por defecto), `SOUND_STICKER_AUDIO_TYPE` (`audio`).
 
 ### 🎙️ Otros
 `.nota` (audio/vídeo → nota de voz) · `.menu` · `.estado` · `.ping`

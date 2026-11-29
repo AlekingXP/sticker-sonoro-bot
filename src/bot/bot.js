@@ -330,11 +330,36 @@ export class Bot {
     }
   }
 
-  /** Envía un sticker sonoro guardado (sticker + su nota de voz citándolo) a un chat. */
+  /** ¿Se manda como sticker con sonido de WhatsApp? (no en canales: ahí la media no va cifrada). */
+  wantsNative(jid) {
+    return this.config.soundStickerMode === 'nativo' && !isJidNewsletter(jid);
+  }
+
+  /**
+   * Intenta mandar el sticker con sonido nativo. Devuelve el envío, o null si falló (y lo deja en el registro):
+   * quien llama manda entonces el clásico (sticker + nota de voz).
+   */
+  async trySoundSticker(jid, webp, animated, voice) {
+    try {
+      return await this.sendSoundStickerTo(jid, webp, animated ?? isAnimatedWebp(webp), voice);
+    } catch (err) {
+      this.log.warn('No pude mandar el sticker con sonido nativo; mando sticker + nota de voz:', err?.message || err);
+      return null;
+    }
+  }
+
+  /**
+   * Envía un sticker sonoro guardado: como sticker con sonido de WhatsApp (un solo mensaje) o, si no se puede,
+   * sticker + su nota de voz citándolo.
+   */
   async sendSonoro(jid, sha, options = {}) {
     const entry = this.store.sound(sha);
     if (!entry) throw new UserError('Ese sticker sonoro no existe.');
     const webp = await this.store.readSticker(entry);
+    if (webp && options.withAudio !== false && this.wantsNative(jid)) {
+      const sent = await this.trySoundSticker(jid, webp, null, await this.store.readSoundAudio(entry));
+      if (sent) return entry;
+    }
     // En un canal no se puede citar: van el sticker y después su nota de voz.
     const channel = isJidNewsletter(jid);
     const { withAudio = true, ...opts } = options;
@@ -649,24 +674,31 @@ export class Bot {
       ...this.packFor(m)
     });
     const { sha, webp, voice, cut } = made;
-    let quoted = m.msg;
-    if (!made.linked) quoted = (await this.sendSticker(m, webp, made.animated)) || m.msg;
-
     await this.store.saveSound(sha, { ...voice, name, creator: m.sender, creatorAlt: m.senderAlt, chat: m.chat, webp });
-    await this.sendVoice(m, voice, quoted);
+
+    // Primero como sticker con sonido de WhatsApp (sticker y audio en un solo mensaje); si no se puede, el clásico.
+    const stickerWebp = webp || visual.buffer;
+    const native = stickerWebp && this.wantsNative(m.chat) ? await this.trySoundSticker(m.chat, stickerWebp, made.animated, voice) : null;
+    if (!native) {
+      let quoted = m.msg;
+      if (!made.linked) quoted = (await this.sendSticker(m, webp, made.animated)) || m.msg;
+      await this.sendVoice(m, voice, quoted);
+    }
     await this.react(m, '✅');
     this.events.publish('sonoro.created', { ...this.sonoroInfo(sha), source: 'whatsapp', linked: made.linked });
 
     const notes = [];
     if (cut) notes.push(`✂️ El vídeo se recortó a ${cfg.maxStickerSeconds}s (límite de WhatsApp).`);
     if (voice.cut) notes.push(`✂️ El audio se recortó a ${cfg.maxAudioSeconds}s.`);
-    if (!this.autoPlayEnabled(m.chat)) notes.push(`ℹ️ La reproducción automática está apagada aquí (*${this.prefix}autoaudio on*).`);
+    if (!native && !this.autoPlayEnabled(m.chat)) notes.push(`ℹ️ La reproducción automática está apagada aquí (*${this.prefix}autoaudio on*).`);
     await this.reply(
       m,
       [
-        `🔊 *¡Sticker sonoro listo!*${name ? ` — _${name}_` : ''} (${voice.seconds}s)`,
+        `🔊 *¡Sticker ${native ? 'con sonido' : 'sonoro'} listo!*${name ? ` — _${name}_` : ''} (${voice.seconds}s)`,
         linkExisting ? 'Vinculé el audio a ese sticker.' : '',
-        `Guárdalo en ⭐ favoritos: cada vez que alguien lo envíe en un chat donde esté el bot, sonará solo.`,
+        native
+          ? 'Guárdalo en ⭐ favoritos: suena en cualquier chat al tocar la bocina 🔈 (con WhatsApp actualizado).'
+          : `Guárdalo en ⭐ favoritos: cada vez que alguien lo envíe en un chat donde esté el bot, sonará solo.`,
         ...notes
       ]
         .filter(Boolean)

@@ -471,8 +471,8 @@ export function menuText(bot) {
     `• *${p}take Pack|Autor* — cambia el paquete/autor de un sticker`,
     `• *${p}toimg* — sticker → imagen (o vídeo si es animado)`,
     '',
-    '*🔊 Stickers sonoros*',
-    `• *${p}sa* — responde a un vídeo con sonido y listo`,
+    '*🔊 Stickers con sonido*',
+    `• *${p}sa* — responde a un vídeo con sonido y te lo mando como sticker con bocina 🔈`,
     `   o a una foto/GIF/sticker/audio y te pido la otra parte`,
     `   _${p}sa nombre_ le pone nombre · _${p}sa circulo_ redondo`,
     `• *${p}sonidos* — lista (_${p}sonidos 2_ reenvía el n.º 2)`,
@@ -488,7 +488,9 @@ export function menuText(bot) {
     `• *${p}nota* — audio/vídeo → nota de voz`,
     `• *${p}estado* · *${p}ping*`,
     '',
-    '💡 Guarda tus stickers sonoros en ⭐ favoritos: cuando alguien los envíe en un chat con el bot, sonarán automáticamente.',
+    bot.config.soundStickerMode === 'nativo'
+      ? '💡 Guarda tus stickers con sonido en ⭐ favoritos: suenan en cualquier chat al tocar la bocina.'
+      : '💡 Guarda tus stickers sonoros en ⭐ favoritos: cuando alguien los envíe en un chat con el bot, sonarán automáticamente.',
     bot.config.autoStickerPrivate ? '💡 Por privado, cualquier foto o vídeo que me mandes se vuelve sticker.' : ''
   ]
     .filter((l, i, arr) => !(l === '' && arr[i - 1] === '') && !(l === '' && i === arr.length - 1))

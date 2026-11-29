@@ -130,7 +130,7 @@ beforeEach(async () => {
 test('.menu responde con la ayuda', async () => {
   await bot.handle(incoming({ text: '.menu' }));
   const [reply] = sock.out();
-  assert.match(reply.content.text, /Stickers sonoros/);
+  assert.match(reply.content.text, /Stickers con sonido/);
   assert.match(reply.content.text, /\.sa/);
 });
 
@@ -459,4 +459,42 @@ test('la lista de pendientes dice qué chat espera la otra parte del sonoro', as
   assert.equal(p.waitingFor, 'audio');
   await bot.handle(incoming({ text: '.cancelar' }));
   assert.deepEqual(bot.pendingList(), []);
+});
+
+test('.sa manda el sticker con sonido de WhatsApp en un solo mensaje; si falla, sticker + nota de voz', async () => {
+  const relayed = [];
+  sock.waUploadToServer = async (f, { mediaType }) => ({ mediaUrl: `https://mmg.whatsapp.net/v/${mediaType}`, directPath: `/v/t62.7114-24/1_${mediaType}abcdefghijk.enc` });
+  sock.relayMessage = async (jid, message) => relayed.push({ jid, message });
+  await bot.handle(incoming({ text: '.sa risa', quoted: video(fx.files['clip.mp4']) }));
+  assert.equal(relayed.length, 1, 'un solo mensaje con sticker y audio');
+  assert.equal(relayed[0].jid, GROUP);
+  const out = sock.out();
+  assert.ok(!out.some((x) => x.content.audio || x.content.sticker), 'sin sticker ni nota de voz sueltos');
+  assert.match(out.at(-1).content.text, /Sticker con sonido listo/);
+  assert.equal(store.listSounds().length, 1, 'queda guardado para .sonidos y .canal');
+
+  // .sonidos 1 también lo manda nativo
+  await bot.handle(incoming({ text: '.sonidos 1' }));
+  assert.equal(relayed.length, 2);
+
+  // Si el nativo falla, va el clásico.
+  sock.relayMessage = async () => {
+    throw new Error('rechazado');
+  };
+  const mark = sock.sent.length;
+  await bot.handle(incoming({ text: '.sa otro', quoted: video(fx.files['clip.mp4']) }));
+  const back = sock.out(mark);
+  assert.ok(back.some((x) => x.content.sticker) && back.some((x) => x.content.audio), 'sticker + nota de voz');
+  assert.match(back.at(-1).content.text, /Sticker sonoro listo/);
+});
+
+test('con SOUND_STICKER_MODE=clasico se manda sticker + nota de voz', async () => {
+  await rm(dataDir, { recursive: true, force: true });
+  await freshBot({ SOUND_STICKER_MODE: 'clasico' });
+  let relayed = 0;
+  sock.waUploadToServer = async () => ({ mediaUrl: 'https://x/y', directPath: '/v/t62.7114-24/x.enc' });
+  sock.relayMessage = async () => relayed++;
+  await bot.handle(incoming({ text: '.sa', quoted: video(fx.files['clip.mp4']) }));
+  assert.equal(relayed, 0);
+  assert.ok(sock.out().some((x) => x.content.audio));
 });
