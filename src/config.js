@@ -30,6 +30,11 @@ export function loadConfig(env = process.env) {
     // true = el bot comparte número con otro asistente (p. ej. Alex/Aleking en WhatsApp Web): ignora lo que manda
     // esa cuenta desde sus otros dispositivos, para no tomar sus respuestas como órdenes del dueño.
     sharedNumber: bool(env.SHARED_NUMBER, false),
+    // En grupos, cualquiera puede usar los comandos del bot aunque PUBLIC_MODE sea false (los del dueño siguen siendo
+    // solo del dueño).
+    publicGroups: bool(env.PUBLIC_GROUPS, true),
+    // Al entrar a un grupo por su link, saluda y explica cómo usarlo.
+    groupGreeting: bool(env.GROUP_GREETING, true),
     // false = solo los dueños pueden usar el bot
     publicMode: bool(env.PUBLIC_MODE, true),
     // En chats privados, cualquier foto/vídeo/GIF sin comando se convierte en sticker.

@@ -335,6 +335,18 @@ ${tip}`);
     },
 
     {
+      name: 'unirse',
+      aliases: ['entrar', 'join', 'unete', 'únete', 'grupo'],
+      ownerOnly: true,
+      description: 'Entra a un grupo con su link (o mándame el link solo por privado)',
+      async run({ m, argText }) {
+        const text = argText || m.quoted?.text || '';
+        const g = await bot.joinGroup(text);
+        return bot.reply(m, `✅ Entré al grupo *${g.subject || 'sin nombre'}*. Ahí cualquiera puede usar mis comandos.`);
+      }
+    },
+
+    {
       name: 'prueba',
       aliases: ['pruebas', 'diagnostico', 'test'],
       ownerOnly: true,
@@ -461,6 +473,10 @@ export function menuText(bot) {
     `• *${p}quitarsonido* — responde a un sticker para quitarle el audio`,
     `• *${p}autoaudio on/off* — que suenen solos en este chat`,
     `• *${p}cancelar* — cancela un sonoro a medias`,
+    '',
+    '*👥 Grupos* (solo el dueño)',
+    `• Mándame por privado el link de un grupo (o *${p}unirse link*) y entro solo`,
+    '   En los grupos cualquiera puede usar mis comandos',
     '',
     '*📢 Tu canal* (solo el dueño)',
     `• *${p}canal* — responde a un sticker, foto o vídeo y lo publico en tu canal`,

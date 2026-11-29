@@ -1,10 +1,28 @@
 ---
 name: stickers-con-sonido
-description: "Stickers con sonido de WhatsApp (formato nuevo de nov 2026, ícono de bocina) con el bot sticker-sonoro-bot: cómo se arman por dentro, la receta fija que funciona, cómo investigar un formato nuevo con .captura/.prueba, cómo desplegarlo en el VPS junto a Alex (Aleking) y cómo publicarlos en el canal. Úsalo para cualquier cambio en el bot de stickers, en stickers con audio, en su integración con Aleking o si WhatsApp cambia el formato."
+description: "Todo sobre el bot de stickers del dueño (repo sticker-sonoro-bot): stickers con sonido de WhatsApp (formato nuevo de nov 2026, ícono de bocina) y la receta fija que funciona, cómo investigar un formato nuevo con .captura/.prueba, grupos por link, canal, número compartido con Alex (Aleking), despliegue en el VPS y cómo guiar al dueño. Úsalo para cualquier cambio o duda sobre el bot de stickers, stickers con audio, su integración con Aleking, o si WhatsApp cambia el formato."
 ---
 # Stickers con sonido de WhatsApp
 
 Repo del bot: `AlekingXP/sticker-sonoro-bot` (Node 20+, Baileys 7, ffmpeg). En el VPS vive en `/opt/sticker-bot` como servicio `sticker-bot` (usuario `stickerbot`, datos en `/var/lib/sticker-bot`). Alex (Aleking, repo ARLEKING) habla con él por su API local `http://127.0.0.1:8787`.
+
+## Estado (29 nov 2026)
+
+**Funciona.** Probado en el iPhone del dueño: `.sa` manda un solo sticker con la bocina, suena al tocarlo y se guarda en favoritos con su audio (ícono de onda). Señal de que salió nativo: el bot contesta «¡Sticker **con sonido** listo!». Si contesta «¡Sticker **sonoro** listo!» y llega una nota de voz aparte, o el bot del VPS no está actualizado o el envío nativo falló (el registro dice «No pude mandar el sticker con sonido nativo»).
+
+## Comandos del bot
+
+| Comando | Quién | Qué hace |
+|---|---|---|
+| `.sa [nombre]` | todos* | Video con sonido → sticker con sonido (un mensaje con bocina). Foto/GIF/sticker → pide el audio; audio → pide la imagen |
+| `.s [crop/circulo] [Pack\|Autor]` | todos* | Foto/GIF/video → sticker 512×512 |
+| `.sonidos [n]` | todos* | Lista los sonoros; `.sonidos 3` manda el 3 (con sonido) |
+| `.take`, `.toimg`, `.nota`, `.quitarsonido`, `.autoaudio`, `.cancelar`, `.menu`, `.estado`, `.ping` | todos* | Lo de siempre |
+| link de grupo por privado · `.unirse <link>` | dueño | Entra solo al grupo y saluda |
+| `.canal …` | dueño | Publica en su canal (sticker + nota de voz) |
+| `.captura`, `.prueba`, `.repetir [audio/sticker]` | dueño | Investigar el formato (ver abajo) |
+
+\* En **grupos** cualquiera (`PUBLIC_GROUPS=true`). Por **privado**, con número compartido (`PUBLIC_MODE=false`), solo el dueño.
 
 ## Qué es
 
@@ -67,11 +85,18 @@ Lo que aprendimos en el camino:
 - Vincular: `sudo journalctl -u sticker-bot -f` → código de 8 letras → en el teléfono de Alex: Dispositivos vinculados › Vincular con número de teléfono.
 - **Aleking corre desde una copia instalada en `/opt/aleking`**: `git pull` + reiniciar NO basta. Usa `cd ~/ARLEKING && git pull && sudo bash aleking/deploy/install.sh aleking.ale-king-xp.net`.
 
+## Grupos por link
+
+- El dueño manda por privado al bot (el chat de Alex) un link `https://chat.whatsapp.com/…` → `groupGetInviteInfo` + `groupAcceptInvite`, saluda en el grupo (`GROUP_GREETING`) y le confirma. También `.unirse <link>` y `POST /api/groups/join { link }`.
+- Errores explicados: link caducado (404/406/410), ya está (409), no lo dejan (401/403). Si el grupo pide aprobación, queda la solicitud.
+- En grupos cualquiera usa los comandos aunque `PUBLIC_MODE=false` (`PUBLIC_GROUPS`, por defecto true); los del dueño siguen siendo del dueño. Hay anti-spam por usuario.
+- Alex ignora los mensajes que son solo un link de grupo (los atiende el bot).
+
 ## Número compartido con Alex
 
 El bot y Alex usan **el mismo número** (dos dispositivos vinculados). Por eso:
 - Bot: `SHARED_NUMBER=true` (ignora lo que manda la misma cuenta), `PUBLIC_MODE=false`, `AUTO_STICKER_PRIVATE=false` → solo contesta a sus comandos y a la otra parte de un `.sa`.
-- Alex (`aleking/stickers.py`, `is_bot_command`): ignora todo mensaje que empiece con punto y letra (`.sa`, `.canal`, comandos nuevos) y la nota de voz que el bot espera (`GET /api/pending`).
+- Alex (`aleking/stickers.py`, `is_bot_command`): ignora todo mensaje que empiece con punto y letra (`.sa`, `.canal`, comandos nuevos), los que son solo un link de grupo y la nota de voz que el bot espera (`GET /api/pending`).
 - Para crear un sticker: en el chat de Alex, mandar el video con `.sa nombre`.
 
 ## Canal de WhatsApp
@@ -79,6 +104,14 @@ El bot y Alex usan **el mismo número** (dos dispositivos vinculados). Por eso:
 - El número del bot (el de Alex) tiene que ser **administrador** del canal.
 - `.canal <enlace>` lo guarda; `.canal` respondiendo a un sticker/foto/video lo publica; `.canal risa` publica un sonoro por nombre; `mudo` = sin audio.
 - Alex: herramientas `ver_stickers` y `sticker_al_canal` (pide el sí antes de publicar, cuenta en el tope diario), con `ALEKING_STICKERS_TOKEN` en `/etc/aleking/pc.env` (lo pone el instalador).
+
+## Cómo guiar al dueño (lo que aprendimos)
+
+- Él no programa: dale comandos completos para copiar y pegar, y dile qué debe salir («la última línea debe empezar con `abc1234`»).
+- Antes de cualquier prueba, que actualice y confirme la versión: `cd /opt/sticker-bot && sudo git pull && sudo systemctl restart sticker-bot && git log --oneline -1`. Varias pruebas fallaron solo porque el VPS tenía la versión vieja.
+- Las pruebas en WhatsApp son **respondiendo** al sticker del bot (dejar presionado › Responder), en el chat de Alex RPJ AI.
+- Junta las pruebas en un solo comando (`.prueba`) en vez de pedirle muchos pasos.
+- Pídele capturas tapando números; no repitas números, IPs ni nombres de su servidor.
 
 ## Reglas
 

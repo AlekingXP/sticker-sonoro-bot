@@ -288,7 +288,7 @@ test('auto-sticker en privado, pero no en grupos', async () => {
 
 test('modo privado: solo responde a dueños (reconocidos por número aunque lleguen con LID)', async () => {
   await rm(dataDir, { recursive: true, force: true });
-  await freshBot({ PUBLIC_MODE: 'false' });
+  await freshBot({ PUBLIC_MODE: 'false', PUBLIC_GROUPS: 'false' });
   await bot.handle(incoming({ user: BETO, text: '.ping' }));
   assert.equal(sock.out().length, 0);
   await bot.handle(incoming({ user: OWNER, text: '.ping' }));
@@ -488,3 +488,51 @@ test('.sa manda el sticker con sonido de WhatsApp en un solo mensaje; si falla, 
   assert.match(back.at(-1).content.text, /Sticker sonoro listo/);
 });
 
+
+// ---- grupos por link ----
+test('el dueño manda un link de grupo por privado y el bot entra y saluda', async () => {
+  const NEW = '120363777777777777@g.us';
+  sock.groupGetInviteInfo = async (code) => ({ id: NEW, subject: 'Los del barrio', code });
+  sock.groupAcceptInvite = async (code) => {
+    sock.joined = code;
+    return NEW;
+  };
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: 'métete aquí https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv' }));
+  assert.equal(sock.joined, 'AbCdEfGhIjKlMnOpQrStUv');
+  const out = sock.out();
+  const hello = out.find((x) => x.jid === NEW);
+  assert.match(hello.content.text, /Hago stickers para todos/);
+  assert.match(out.find((x) => x.jid === DM).content.text, /Entré al grupo \*Los del barrio\*/);
+});
+
+test('un link de grupo de otra persona no hace entrar al bot; los errores se explican', async () => {
+  let tries = 0;
+  sock.groupGetInviteInfo = async () => ({ subject: 'X' });
+  sock.groupAcceptInvite = async () => {
+    tries++;
+    return 'x@g.us';
+  };
+  await bot.handle(incoming({ chat: '5212222222222@s.whatsapp.net', user: BETO, text: 'https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv' }));
+  assert.equal(tries, 0);
+  sock.groupGetInviteInfo = async () => {
+    throw Object.assign(new Error('gone'), { output: { statusCode: 410 } });
+  };
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.unirse https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv' }));
+  assert.match(sock.out().at(-1).content.text, /ya no sirve/);
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.unirse hola' }));
+  assert.match(sock.out().at(-1).content.text, /no es un link de grupo/);
+});
+
+test('en grupos cualquiera usa los comandos aunque el bot no sea público; en privado no', async () => {
+  await rm(dataDir, { recursive: true, force: true });
+  await freshBot({ PUBLIC_MODE: 'false' });
+  await bot.handle(incoming({ user: BETO, text: '.s', media: image(fx.files['photo.jpg']) }));
+  assert.ok(sock.out().some((x) => x.content.sticker), 'en el grupo sí');
+  const mark = sock.sent.length;
+  await bot.handle(incoming({ chat: '5212222222222@s.whatsapp.net', user: BETO, text: '.s', media: image(fx.files['photo.jpg']) }));
+  assert.equal(sock.out(mark).length, 0, 'por privado no');
+  await rm(dataDir, { recursive: true, force: true });
+  await freshBot({ PUBLIC_MODE: 'false', PUBLIC_GROUPS: 'false' });
+  await bot.handle(incoming({ user: BETO, text: '.s', media: image(fx.files['photo.jpg']) }));
+  assert.equal(sock.out().length, 0, 'con PUBLIC_GROUPS=false tampoco en grupos');
+});

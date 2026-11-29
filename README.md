@@ -51,7 +51,7 @@ Message
 | Permisos inexistentes | Solo el creador, un admin del grupo o el dueño pueden quitar un sonido o cambiar la reproducción automática |
 | Dependencias de procedencia dudosa (forks de Baileys con malware) | Solo paquetes oficiales y auditados, versiones fijas, scripts de instalación bloqueados y comprobación anti-forks (ver *Seguridad*) |
 | Sin forma de manejarlo desde fuera | **API de control remoto** con token, avisos firmados y eventos en vivo, para manejarlo desde tu panel (AlexRPJ) |
-| Sin pruebas | **70 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
+| Sin pruebas | **74 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
 
 ---
 
@@ -81,6 +81,14 @@ Prefijos por defecto: `.` `!` `/` `#` (configurable).
 | `.cancelar` | Cancela un sticker sonoro a medias |
 
 > Truco: si haces `.sa` sobre un sticker **que ya existe**, el bot lo vincula **tal cual**. El sticker que ya tienes en favoritos pasa a sonar sin tener que guardar uno nuevo.
+
+### 👥 Grupos (solo el dueño)
+| Comando | Qué hace |
+|---|---|
+| *(link solo)* | Mándale al bot por privado el link de un grupo (`https://chat.whatsapp.com/…`) y entra solo, saluda y explica cómo usarlo |
+| `.unirse <link>` | Lo mismo con comando (también respondiendo a un mensaje que tenga el link) |
+
+En los grupos **cualquiera** puede usar los comandos (`.s`, `.sa`, `.toimg`…) aunque `PUBLIC_MODE=false`; los comandos del dueño siguen siendo solo del dueño. Para cerrarlo: `PUBLIC_GROUPS=false`. Si el grupo pide aprobación, queda la solicitud. API: `POST /api/groups/join { link }`.
 
 ### 📢 Tu canal de WhatsApp (solo el dueño)
 | Comando | Qué hace |
@@ -203,6 +211,8 @@ Por seguridad la API viene **apagada**, escucha **solo en tu equipo**, exige un 
 | Variable | Por defecto | Descripción |
 |---|---|---|
 | `OWNER_NUMBERS` | — | Dueños, separados por comas (solo dígitos con código de país) |
+| `PUBLIC_GROUPS` | `true` | En grupos cualquiera puede usar los comandos aunque `PUBLIC_MODE=false` |
+| `GROUP_GREETING` | `true` | Al entrar a un grupo por su link, saluda y explica cómo usarlo |
 | `SHARED_NUMBER` | `false` | `true` si el bot usa el mismo número que otro asistente (Alex): ignora lo que esa cuenta manda desde sus otros dispositivos |
 | `CHANNEL` | — | Tu canal de WhatsApp para `.canal` (enlace o `…@newsletter`); el bot debe ser administrador |
 | `PAIRING_NUMBER` | — | Si se define, vincula con código en vez de QR |

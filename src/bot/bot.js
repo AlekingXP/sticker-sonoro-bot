@@ -20,6 +20,7 @@ import { shaToHex } from '../lib/store.js';
 import { buildCommands } from './commands.js';
 import { parseChannelRef, describeChannel } from '../lib/channel.js';
 import { Capture } from '../lib/capture.js';
+import { parseInviteCode } from '../lib/invite.js';
 import path from 'node:path';
 
 const CHANNEL_CACHE_MS = 10 * 60 * 1000;
@@ -112,6 +113,16 @@ export class Bot {
     // 3) Sticker con sonido vinculado → reproducir
     if (m.media?.kind === 'sticker') return this.#autoPlay(m);
 
+    // 3b) El dueño manda por privado un link de grupo → el bot entra solo
+    if (!m.isGroup && this.isOwner(m) && parseInviteCode(m.text)) {
+      try {
+        const g = await this.joinGroup(m.text);
+        return this.reply(m, `✅ Entré al grupo *${g.subject || 'sin nombre'}*. Ahí cualquiera puede usar mis comandos (*.s*, *.sa*…).`);
+      } catch (err) {
+        return this.fail(m, err);
+      }
+    }
+
     // 4) En privado, foto/GIF/vídeo sin comando → sticker automático
     // Con número compartido (Alex), solo contesta a sus comandos: una foto suelta es para Alex, no para el bot.
     if (!m.isGroup && !m.fromMe && !this.config.sharedNumber && this.config.autoStickerPrivate && ['image', 'gif', 'video'].includes(m.media?.kind)) {
@@ -121,7 +132,8 @@ export class Bot {
 
   async #runCommand(def, m, cmd) {
     const owner = this.isOwner(m);
-    if (!this.config.publicMode && !owner) return;
+    // En grupos cualquiera puede usar los comandos (PUBLIC_GROUPS); en privado, solo el dueño si PUBLIC_MODE=false.
+    if (!this.config.publicMode && !owner && !(m.isGroup && this.config.publicGroups)) return;
     if (def.ownerOnly && !owner) return this.reply(m, '🔒 Solo el dueño del bot puede usar ese comando.');
     if (def.heavy && !owner && !this.cooldowns.take(`user:${m.sender}`, this.config.userCooldownSec)) {
       return this.react(m, '🐢');
@@ -366,6 +378,62 @@ export class Bot {
     }
     if (withAudio) await this.sendVoiceTo(jid, await this.store.readSoundAudio(entry), { ...opts, ...(quoted ? { quoted } : { quoted: undefined }) });
     return entry;
+  }
+
+  /* ================================================================ */
+  /* Grupos por link                                                  */
+  /* ================================================================ */
+
+  /**
+   * Entra a un grupo con su link de invitación (https://chat.whatsapp.com/…). Devuelve { jid, subject }.
+   * Si el grupo pide aprobación, queda la solicitud y se avisa.
+   */
+  async joinGroup(textOrLink) {
+    const code = parseInviteCode(textOrLink);
+    if (!code) throw new UserError('Eso no es un link de grupo de WhatsApp (https://chat.whatsapp.com/…).');
+    if (!this.sock?.groupAcceptInvite) throw new UserError('El bot no está conectado a WhatsApp.');
+    let subject = '';
+    try {
+      subject = (await this.sock.groupGetInviteInfo?.(code))?.subject || '';
+    } catch (err) {
+      throw new UserError(this.#inviteError(err, 'No pude leer ese link'));
+    }
+    let jid;
+    try {
+      jid = await this.sock.groupAcceptInvite(code);
+    } catch (err) {
+      throw new UserError(this.#inviteError(err, 'No pude entrar al grupo'));
+    }
+    if (!jid) throw new UserError(`Mandé la solicitud para entrar${subject ? ` a *${subject}*` : ''}: el grupo pide que un admin la apruebe.`);
+    this.invalidateGroup(jid);
+    this.events.publish('group.joined', { jid, subject });
+    if (this.config.groupGreeting) {
+      const p = this.prefix;
+      await this.safe(() =>
+        this.send(jid, {
+          text: [
+            `👋 ¡Hola! Soy *${this.config.botName}*. Hago stickers para todos:`,
+            `• Manda una foto, GIF o video con *${p}s* → sticker`,
+            `• Manda un video con sonido con *${p}sa* → sticker con sonido 🔈`,
+            `• *${p}menu* para ver todo`
+          ].join('\n')
+        })
+      );
+    }
+    return { jid, subject };
+  }
+
+  #inviteError(err, prefix) {
+    const status = err?.output?.statusCode ?? err?.data ?? err?.status;
+    const text = String(err?.message || '').toLowerCase();
+    if (status === 409 || text.includes('conflict')) return 'Ya estoy en ese grupo.';
+    if ([404, 406, 410].includes(status) || /gone|not-acceptable|item-not-found|revoked/.test(text)) {
+      return `${prefix}: el link ya no sirve (caducó o lo cambiaron). Pide uno nuevo.`;
+    }
+    if ([401, 403].includes(status) || /not-authorized|forbidden/.test(text)) {
+      return `${prefix}: no me dejan entrar (quizá me sacaron antes o el grupo está lleno).`;
+    }
+    return `${prefix}. Inténtalo con un link nuevo.`;
   }
 
   /* ================================================================ */

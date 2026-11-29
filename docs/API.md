@@ -102,6 +102,7 @@ Para publicar, usa las rutas de *Enviar* con `"to": "canal"`.
 ### Chats
 | Método | Ruta | Descripción |
 |---|---|---|
+| POST | `/api/groups/join` | `{ link }` → entra al grupo con su link de invitación: `{ group: { jid, subject } }` |
 | GET | `/api/groups` | Grupos donde está el bot: `id`, `subject`, `size`, `autoplay` |
 | GET | `/api/chats` | Chats con ajustes propios |
 | PATCH | `/api/chats/:jid` | `{ autoplay: true/false }` |
@@ -147,6 +148,7 @@ JSON `{ error, details? }` con: `400` datos inválidos · `401` token · `404` n
 | `sonoro.played` | `id`, `chat` |
 | `sticker.created` | `chat`, `animated`, `source` |
 | `channel.posted` | `channel`, `kind` (`sticker`/`sonoro`), `id?` |
+| `group.joined` | `jid`, `subject` |
 | `settings.updated` | `keys` |
 | `chat.updated` | `jid`, `autoplay` |
 | `error` | `message`, `chat` |

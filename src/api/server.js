@@ -220,6 +220,12 @@ export function createApiServer({ bot, state, logger }) {
       return { channel: await bot.channelInfo({ fresh: true }) };
     }],
 
+    ['POST', /^\/api\/groups\/join$/, async ({ body }) => {
+      requireConnected();
+      if (typeof body.link !== 'string') throw new HttpError(400, '"link" es obligatorio (https://chat.whatsapp.com/…)');
+      return { group: await bot.joinGroup(body.link) };
+    }],
+
     ['GET', /^\/api\/groups$/, async () => {
       requireConnected();
       const all = await bot.sock.groupFetchAllParticipating();
