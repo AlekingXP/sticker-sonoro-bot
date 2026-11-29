@@ -357,8 +357,14 @@ ${tip}`);
       aliases: ['replay', 'repite'],
       ownerOnly: true,
       description: 'Reenvía tal cual el último sticker con sonido capturado (prueba)',
-      async run({ m }) {
-        const ok = await bot.replayCapturedSoundSticker(m.chat);
+      heavy: true,
+      async run({ m, args }) {
+        // .repetir · .repetir audio (sticker real + nuestro audio) · .repetir sticker (nuestro sticker + audio real)
+        const mode = { audio: 'audio', sonido: 'audio', sticker: 'sticker', imagen: 'sticker' }[fold(args[0] || '')] || 'igual';
+        const src = [m.quoted?.media, m.media].find((x) => x?.kind === 'sticker');
+        const sha = src?.fileSha256 && bot.store.sound(src.fileSha256) ? src.fileSha256 : null;
+        await bot.react(m, '⏳');
+        const ok = await bot.replayCapturedSoundSticker(m.chat, { mode, sha });
         if (!ok) return bot.reply(m, `No tengo ningún sticker con sonido capturado. Usa *${p()}captura* y reenvíame uno.`);
         return bot.react(m, '✅');
       }

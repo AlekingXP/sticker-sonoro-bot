@@ -148,3 +148,27 @@ export function describe(buf, { depth = 0, maxDepth = 8, maxLines = 120, full = 
   if (lines.length >= maxLines) lines.push('…');
   return lines.join('\n');
 }
+
+/** Vuelve a escribir campos leídos con parseFields (en el mismo orden). */
+export function serializeFields(fields) {
+  const varint = (n) => {
+    const out = [];
+    let v = BigInt(n);
+    do {
+      let b = Number(v & 0x7fn);
+      v >>= 7n;
+      if (v) b |= 0x80;
+      out.push(b);
+    } while (v);
+    return Buffer.from(out);
+  };
+  const wire = { varint: 0, fixed64: 1, bytes: 2, fixed32: 5 };
+  return Buffer.concat(
+    fields.map((f) => {
+      const tag = varint((BigInt(f.n) << 3n) | BigInt(wire[f.type]));
+      if (f.type === 'varint') return Buffer.concat([tag, varint(f.value)]);
+      if (f.type === 'bytes') return Buffer.concat([tag, varint(f.value.length), Buffer.from(f.value)]);
+      return Buffer.concat([tag, Buffer.from(f.value)]);
+    })
+  );
+}

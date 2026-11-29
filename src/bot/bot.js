@@ -8,7 +8,8 @@
 import { isJidBroadcast, isJidNewsletter, jidNormalizedUser, prepareWAMessageMedia, generateMessageIDV2, getMediaKeys, proto } from '@whiskeysockets/baileys';
 import { readFile } from 'node:fs/promises';
 import { streamingSidecar } from '../lib/sidecar.js';
-import { buildSoundStickerMessage, installRawEncode } from '../lib/soundsticker.js';
+import { audioBytesFor, installRawEncode, soundStickerFromParts, splitSoundSticker, stickerBytesFor } from '../lib/soundsticker.js';
+import { parseFields, serializeFields } from '../lib/protowire.js';
 import * as mediaLib from '../lib/media.js';
 import { UserError } from '../lib/errors.js';
 import { createLimiter, LruMap, Cooldown, fold, sha256b64 } from '../lib/util.js';
@@ -207,12 +208,11 @@ export class Bot {
   }
 
   /**
-   * Sticker con sonido de verdad (formato nuevo de WhatsApp): un solo mensaje con el ícono de la bocina.
-   * Sube el sticker y el audio y los manda juntos (lib/soundsticker.js).
+   * Sube el sticker y el audio de un sticker con sonido y devuelve sus bytes ya armados
+   * ({ stickerBytes, audioBytes, stickerMessage }), listos para soundStickerFromParts.
    */
-  async sendSoundStickerTo(jid, webp, animated, voice) {
+  async prepareSoundStickerParts(jid, webp, animated, voice) {
     if (!this.sock?.relayMessage || !this.sock?.waUploadToServer) throw new Error('El bot no está conectado');
-    installRawEncode(proto);
     const opts = { upload: this.sock.waUploadToServer, jid, mediaUploadTimeoutMs: 60_000 };
     const { stickerMessage } = await prepareWAMessageMedia(
       { sticker: webp, isAnimated: !!animated, width: 512, height: 512, mimetype: 'image/webp' },
@@ -239,40 +239,71 @@ export class Bot {
     }
     const pick = { audiokey: audioMessage.mediaKey, sticker: stickerMessage.fileSha256, stickerenc: stickerMessage.fileEncSha256, audio: audioMessage.fileSha256 };
     const link = pick[this.config.soundStickerLink] ?? null;
-    const message = buildSoundStickerMessage(proto, { stickerMessage, audioMessage, link });
+    return {
+      stickerBytes: stickerBytesFor(proto, stickerMessage),
+      audioBytes: audioBytesFor(proto, audioMessage, link),
+      stickerMessage
+    };
+  }
+
+  /** Manda un sticker con sonido ya armado y guarda una copia de lo enviado en data/capturas (para comparar). */
+  async relaySoundSticker(jid, message, tag = 'enviado') {
+    installRawEncode(proto);
     const id = generateMessageIDV2(this.sock.user?.id);
     await this.sock.relayMessage(jid, message, { messageId: id });
     this.sentIds.set(id, true);
     this.sentCache.set(id, message); // por si alguien pide reintento
+    if (this.capture.dir) {
+      const { mkdir, writeFile } = await import('node:fs/promises');
+      await mkdir(this.capture.dir, { recursive: true, mode: 0o700 }).catch(() => {});
+      await writeFile(path.join(this.capture.dir, `${Date.now()}-${tag}.bin`), Buffer.from(proto.Message.encode(message).finish()), { mode: 0o600 }).catch(() => {});
+    }
     return { key: { remoteJid: jid, fromMe: true, id }, message };
   }
 
   /**
-   * Reenvía tal cual el último sticker con sonido capturado con .captura (con sus mismas claves y archivos):
-   * si este suena y el nuestro no, la diferencia está en cómo armamos el nuestro.
+   * Sticker con sonido de verdad (formato nuevo de WhatsApp): un solo mensaje con el ícono de la bocina.
+   * Sube el sticker y el audio y los manda juntos (lib/soundsticker.js).
    */
-  async replayCapturedSoundSticker(jid) {
+  async sendSoundStickerTo(jid, webp, animated, voice) {
+    const parts = await this.prepareSoundStickerParts(jid, webp, animated, voice);
+    return this.relaySoundSticker(jid, soundStickerFromParts(parts.stickerBytes, parts.audioBytes, parts.stickerMessage));
+  }
+
+  /** El último sticker con sonido real capturado con .captura, en partes. null si no hay. */
+  async capturedSoundSticker() {
     const { readdir } = await import('node:fs/promises');
-    const { parseFields } = await import('../lib/protowire.js');
     const dir = this.capture.dir;
-    const files = (await readdir(dir).catch(() => [])).filter((f) => f.endsWith('.bin')).sort().reverse();
+    const files = (await readdir(dir).catch(() => [])).filter((f) => f.endsWith('.bin') && /campos/.test(f)).sort().reverse();
     for (const f of files) {
-      const raw = await readFile(path.join(dir, f));
-      const wrap = parseFields(raw).find((x) => x.n === 134 && x.type === 'bytes');
-      if (!wrap) continue;
-      const innerMsg = parseFields(wrap.value).find((x) => x.n === 1 && x.type === 'bytes');
-      const stickerMessage = innerMsg ? proto.Message.decode(innerMsg.value).stickerMessage : null;
-      installRawEncode(proto);
-      const view = Object.create({ stickerMessage });
-      view.messageContextInfo = { messageSecret: (await import('node:crypto')).randomBytes(32) };
-      view[Symbol.for('sticker-sonoro-bot.rawFields')] = [{ n: 134, bytes: wrap.value }];
-      const id = generateMessageIDV2(this.sock.user?.id);
-      await this.sock.relayMessage(jid, view, { messageId: id });
-      this.sentIds.set(id, true);
-      this.sentCache.set(id, view);
-      return true;
+      const parts = splitSoundSticker(proto, await readFile(path.join(dir, f)), parseFields, serializeFields);
+      if (parts?.audioBytes) return parts;
     }
-    return false;
+    return null;
+  }
+
+  /**
+   * Pruebas con el sticker con sonido real capturado:
+   *  - 'igual': tal cual (si este suena, el envío funciona);
+   *  - 'audio': el sticker real con NUESTRO audio (el de `sha`);
+   *  - 'sticker': NUESTRO sticker (el de `sha`) con el audio real.
+   * El que suene dice qué parte del nuestro está mal.
+   */
+  async replayCapturedSoundSticker(jid, { mode = 'igual', sha = null } = {}) {
+    const real = await this.capturedSoundSticker();
+    if (!real) return false;
+    let { stickerBytes, audioBytes, stickerMessage } = real;
+    if (mode !== 'igual') {
+      const entry = sha ? this.store.sound(sha) : this.store.listSounds()[0];
+      if (!entry) throw new UserError('No tengo ningún sticker sonoro tuyo para mezclar. Crea uno con .sa.');
+      const webp = await this.store.readSticker(entry);
+      if (!webp) throw new UserError('Ese sonoro no tiene guardada la copia del sticker.');
+      const ours = await this.prepareSoundStickerParts(jid, webp, isAnimatedWebp(webp), await this.store.readSoundAudio(entry));
+      if (mode === 'audio') audioBytes = ours.audioBytes;
+      else ({ stickerBytes, stickerMessage } = ours);
+    }
+    await this.relaySoundSticker(jid, soundStickerFromParts(stickerBytes, audioBytes, stickerMessage), `prueba-${mode}`);
+    return true;
   }
 
   /** Envía un sticker sonoro guardado (sticker + su nota de voz citándolo) a un chat. */

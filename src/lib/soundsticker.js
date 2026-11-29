@@ -67,6 +67,38 @@ export function installRawEncode(proto) {
   installedEncode = true;
 }
 
+/** Los bytes del audio de un sticker con sonido (AudioMessage + el campo 74 en su contextInfo). */
+export function audioBytesFor(proto, audioMessage, link) {
+  const audio = { ...audioMessage };
+  delete audio.ptt;
+  delete audio.waveform;
+  delete audio.contextInfo;
+  return Buffer.concat([
+    Buffer.from(proto.Message.AudioMessage.encode(proto.Message.AudioMessage.fromObject(audio)).finish()),
+    ...(link ? [lenField(17, lenField(AUDIO_LINK_FIELD, Buffer.concat([varintField(1, 1), lenField(2, link)])))] : [])
+  ]);
+}
+
+/** Los bytes del sticker sin su audio. */
+export function stickerBytesFor(proto, stickerMessage) {
+  return Buffer.from(proto.Message.StickerMessage.encode(proto.Message.StickerMessage.fromObject(stickerMessage)).finish());
+}
+
+/**
+ * El mensaje listo para sock.relayMessage a partir de los bytes del sticker (sin audio) y los del audio.
+ * `stickerMessage` es solo para que Baileys sepa que es un sticker (tipo «media»).
+ */
+export function soundStickerFromParts(stickerBytes, audioBytes, stickerMessage) {
+  const sticker = Buffer.concat([Buffer.from(stickerBytes), lenField(STICKER_AUDIO_FIELD, audioBytes)]);
+  const wrapper = lenField(1, lenField(26, sticker)); // { 1: Message { 26: stickerMessage } }
+  // Baileys decide el tipo del envío («media», «sticker») mirando message.stickerMessage. Se le deja ver el
+  // sticker por el prototipo (protobufjs solo escribe propiedades propias), así no sale repetido fuera del envoltorio.
+  const view = Object.create({ stickerMessage });
+  view.messageContextInfo = { messageSecret: randomBytes(32) };
+  view[RAW_FIELDS] = [{ n: SOUND_STICKER_FIELD, bytes: wrapper }];
+  return view;
+}
+
 /**
  * Arma el mensaje del sticker con sonido a partir del sticker y el audio ya subidos a WhatsApp
  * (los objetos que devuelve prepareWAMessageMedia). Devuelve un objeto para sock.relayMessage.
@@ -74,25 +106,22 @@ export function installRawEncode(proto) {
  * `link` va en el contextInfo del audio: en uno real es la clave del mismo audio (mediaKey).
  */
 export function buildSoundStickerMessage(proto, { stickerMessage, audioMessage, link }) {
-  const audio = { ...audioMessage };
-  delete audio.ptt;
-  delete audio.waveform;
-  delete audio.contextInfo;
-  const audioBytes = Buffer.concat([
-    Buffer.from(proto.Message.AudioMessage.encode(proto.Message.AudioMessage.fromObject(audio)).finish()),
-    ...(link ? [lenField(17, lenField(AUDIO_LINK_FIELD, Buffer.concat([varintField(1, 1), lenField(2, link)])))] : [])
-  ]);
-  const stickerBytes = Buffer.concat([
-    Buffer.from(proto.Message.StickerMessage.encode(proto.Message.StickerMessage.fromObject(stickerMessage)).finish()),
-    lenField(STICKER_AUDIO_FIELD, audioBytes)
-  ]);
-  const inner = lenField(26, stickerBytes); // Message { stickerMessage }
-  const wrapper = lenField(1, inner); // { 1: Message }
+  return soundStickerFromParts(stickerBytesFor(proto, stickerMessage), audioBytesFor(proto, audioMessage, link), stickerMessage);
+}
 
-  // Baileys decide el tipo del envío («media», «sticker») mirando message.stickerMessage. Se le deja ver el
-  // sticker por el prototipo (protobufjs solo escribe propiedades propias), así no sale repetido fuera del envoltorio.
-  const view = Object.create({ stickerMessage });
-  view.messageContextInfo = { messageSecret: randomBytes(32) };
-  view[RAW_FIELDS] = [{ n: SOUND_STICKER_FIELD, bytes: wrapper }];
-  return view;
+/** Del mensaje crudo de un sticker con sonido: { stickerBytes (sin audio), audioBytes, stickerMessage }. */
+export function splitSoundSticker(proto, raw, parseFields, serializeFields) {
+  const top = parseFields(raw);
+  const wrap = top.find((f) => f.n === SOUND_STICKER_FIELD && f.type === 'bytes');
+  if (!wrap) return null;
+  const inner = parseFields(wrap.value).find((f) => f.n === 1 && f.type === 'bytes');
+  const sticker = inner && parseFields(inner.value).find((f) => f.n === 26 && f.type === 'bytes');
+  if (!sticker) return null;
+  const fields = parseFields(sticker.value);
+  const audio = fields.find((f) => f.n === STICKER_AUDIO_FIELD && f.type === 'bytes');
+  return {
+    stickerBytes: serializeFields(fields.filter((f) => f !== audio)),
+    audioBytes: audio ? Buffer.from(audio.value) : null,
+    stickerMessage: proto.Message.decode(inner.value).stickerMessage
+  };
 }

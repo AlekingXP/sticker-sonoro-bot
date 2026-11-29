@@ -62,3 +62,55 @@ test('el bot arma y manda un sticker con sonido en un solo mensaje', async () =>
     await fx.cleanup();
   }
 });
+
+test('.repetir mezcla: sticker real con nuestro audio y al revés, y guarda copia de lo enviado', async () => {
+  const fx = await makeFixtures();
+  const dir = await mkdtemp(path.join(tmpdir(), 'sabot-mix-'));
+  try {
+    const { readdir, writeFile, mkdir } = await import('node:fs/promises');
+    const { splitSoundSticker } = await import('../src/lib/soundsticker.js');
+    const { serializeFields } = await import('../src/lib/protowire.js');
+    const store = await Store.open(dir);
+    const bot = new Bot({ config: loadConfig({ DATA_DIR: dir }), store, logger: silent });
+    const relayed = [];
+    let n = 0;
+    bot.attach({
+      user: { id: '5215550000000:7@s.whatsapp.net' },
+      waUploadToServer: async (file, { mediaType }) => ({ mediaUrl: `https://mmg.whatsapp.net/v/${mediaType}${++n}`, directPath: `/v/t62.7114-24/${n}_${mediaType}abcdefghijk.enc` }),
+      relayMessage: async (jid, message) => relayed.push(message)
+    });
+    const st = await createSticker(fx.files['clip.mp4'], { maxSeconds: 10 });
+    const voice = await toVoiceNote(fx.files['voice.ogg'], { maxSeconds: 30 });
+    // Un «real» capturado: uno armado por nosotros, guardado como lo guarda .captura.
+    await bot.sendSoundStickerTo('x@s.whatsapp.net', st.webp, st.animated, voice);
+    const realRaw = Buffer.from(proto.Message.encode(relayed[0]).finish());
+    await mkdir(bot.capture.dir, { recursive: true });
+    await writeFile(path.join(bot.capture.dir, '1-campos_nuevos.bin'), realRaw);
+    const real = splitSoundSticker(proto, realRaw, parseFields, serializeFields);
+    // Un sonoro nuestro en la base.
+    const made = await bot.makeSonoro({ visualBuffer: fx.files['photo.jpg'], audioBuffer: fx.files['voice.ogg'] });
+    await store.saveSound(made.sha, { ...made.voice, name: 'risa', creator: 'a', chat: 'c', webp: made.webp });
+
+    assert.ok(await bot.replayCapturedSoundSticker('c@s.whatsapp.net', { mode: 'igual' }));
+    const igual = splitSoundSticker(proto, Buffer.from(proto.Message.encode(relayed.at(-1)).finish()), parseFields, serializeFields);
+    assert.deepEqual(igual.audioBytes, real.audioBytes);
+    assert.deepEqual(igual.stickerBytes, real.stickerBytes);
+
+    const sha = store.listSounds()[0].sha;
+    {
+      await bot.replayCapturedSoundSticker('c@s.whatsapp.net', { mode: 'audio', sha });
+      const a = splitSoundSticker(proto, Buffer.from(proto.Message.encode(relayed.at(-1)).finish()), parseFields, serializeFields);
+      assert.deepEqual(a.stickerBytes, real.stickerBytes, 'sticker real');
+      assert.notDeepEqual(a.audioBytes, real.audioBytes, 'audio nuestro');
+      await bot.replayCapturedSoundSticker('c@s.whatsapp.net', { mode: 'sticker', sha });
+      const b = splitSoundSticker(proto, Buffer.from(proto.Message.encode(relayed.at(-1)).finish()), parseFields, serializeFields);
+      assert.deepEqual(b.audioBytes, real.audioBytes, 'audio real');
+      assert.notDeepEqual(b.stickerBytes, real.stickerBytes, 'sticker nuestro');
+    }
+    const files = await readdir(bot.capture.dir);
+    assert.ok(files.some((f) => f.endsWith('-enviado.bin')) && files.some((f) => f.endsWith('-prueba-igual.bin')));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await fx.cleanup();
+  }
+});
