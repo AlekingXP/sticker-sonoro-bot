@@ -221,7 +221,7 @@ export class Bot {
       { audio: voice.ogg, mimetype: 'audio/ogg; codecs=opus', seconds: voice.seconds },
       opts
     );
-    const pick = { sticker: stickerMessage.fileSha256, stickerenc: stickerMessage.fileEncSha256, audio: audioMessage.fileSha256 };
+    const pick = { audiokey: audioMessage.mediaKey, sticker: stickerMessage.fileSha256, stickerenc: stickerMessage.fileEncSha256, audio: audioMessage.fileSha256 };
     const link = pick[this.config.soundStickerLink] ?? null;
     const message = buildSoundStickerMessage(proto, { stickerMessage, audioMessage, link });
     const id = generateMessageIDV2(this.sock.user?.id);

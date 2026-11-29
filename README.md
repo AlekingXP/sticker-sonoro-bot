@@ -91,7 +91,7 @@ Para que el bot pueda publicar, **su número tiene que ser administrador del can
 | `.nativo` | Responde a un sticker sonoro hecho con `.sa`: lo manda como **un solo** sticker con sonido, el formato nuevo de WhatsApp (ícono de bocina) |
 | `.captura` | Durante 3 minutos describe cómo viene por dentro un sticker que le reenvíes (para estudiar formatos nuevos) |
 
-`SOUND_STICKER_LINK` (en `.env`) elige qué huella liga el audio al sticker: `sticker` (por defecto), `stickerenc`, `audio` o `none`. `npm run capturas` vuelve a describir las capturas guardadas.
+`SOUND_STICKER_LINK` (en `.env`) elige qué va en el campo 74 del audio: `audiokey` (la clave del audio, como en los reales; por defecto), `sticker`, `stickerenc`, `audio` o `none`. `npm run capturas` vuelve a describir las capturas guardadas.
 
 ### 🎙️ Otros
 `.nota` (audio/vídeo → nota de voz) · `.menu` · `.estado` · `.ping`

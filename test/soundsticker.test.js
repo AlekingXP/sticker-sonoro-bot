@@ -50,7 +50,7 @@ test('el bot arma y manda un sticker con sonido en un solo mensaje', async () =>
     assert.match(tree, /"image\/webp"/);
     assert.match(tree, /\n {6}26 \{\n {8}1 <url>\n {8}2 "audio\/ogg; codecs=opus"/);
     assert.match(tree, /17 \{\n {10}74 \{\n {12}1 1\n {12}2 <bytes 32 #A>/);
-    assert.match(tree, /\n {6}2 <bytes 32 #A>/, 'la huella del audio apunta al sticker (fileSha256)');
+    assert.match(tree, /\n {8}7 <bytes 32 #A>/, 'como en uno real: el campo 74 lleva la clave del audio (su campo 7)');
     assert.ok(!/ptt|\n {8}6 1/.test(tree), 'el audio no va como nota de voz');
 
     const back = proto.Message.decode(raw);

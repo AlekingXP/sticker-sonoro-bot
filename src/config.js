@@ -30,11 +30,11 @@ export function loadConfig(env = process.env) {
     // true = el bot comparte número con otro asistente (p. ej. Alex/Aleking en WhatsApp Web): ignora lo que manda
     // esa cuenta desde sus otros dispositivos, para no tomar sus respuestas como órdenes del dueño.
     sharedNumber: bool(env.SHARED_NUMBER, false),
-    // Stickers con sonido nativos (.nativo): qué huella va en el audio para ligarlo al sticker.
-    // sticker (por defecto) · stickerenc · audio · none. Se ajusta si WhatsApp no los muestra con sonido.
-    soundStickerLink: ['sticker', 'stickerenc', 'audio', 'none'].includes(String(env.SOUND_STICKER_LINK || '').toLowerCase())
+    // Stickers con sonido nativos (.nativo): qué va en el campo 74 del contextInfo del audio. En uno real (capturado
+    // con .captura) es la clave del audio (mediaKey). audiokey (por defecto) · sticker · stickerenc · audio · none.
+    soundStickerLink: ['audiokey', 'sticker', 'stickerenc', 'audio', 'none'].includes(String(env.SOUND_STICKER_LINK || '').toLowerCase())
       ? String(env.SOUND_STICKER_LINK).toLowerCase()
-      : 'sticker',
+      : 'audiokey',
     // false = solo los dueños pueden usar el bot
     publicMode: bool(env.PUBLIC_MODE, true),
     // En chats privados, cualquier foto/vídeo/GIF sin comando se convierte en sticker.

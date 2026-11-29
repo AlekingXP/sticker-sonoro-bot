@@ -10,7 +10,7 @@
  *       1 Message {
  *         26 stickerMessage {                 ← el sticker de siempre (url, claves, image/webp, isAnimated…)
  *           26 (nuevo) audioMessage {         ← su audio: audio/ogg; codecs=opus, seconds, claves propias
- *             17 contextInfo { 74 (nuevo) { 1: 1, 2: <huella de 32 bytes> } }
+ *             17 contextInfo { 74 (nuevo) { 1: 1, 2: la clave del mismo audio (su mediaKey) } }
  *           }
  *         }
  *       }
@@ -71,7 +71,7 @@ export function installRawEncode(proto) {
  * Arma el mensaje del sticker con sonido a partir del sticker y el audio ya subidos a WhatsApp
  * (los objetos que devuelve prepareWAMessageMedia). Devuelve un objeto para sock.relayMessage.
  *
- * `link` es la huella que va en el contextInfo del audio (apunta al sticker).
+ * `link` va en el contextInfo del audio: en uno real es la clave del mismo audio (mediaKey).
  */
 export function buildSoundStickerMessage(proto, { stickerMessage, audioMessage, link }) {
   const audio = { ...audioMessage };
