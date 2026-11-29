@@ -18,6 +18,12 @@ Este bot lo hace bien:
 
 **Límite honesto:** solo suena en chats donde esté el bot (grupos donde lo hayas añadido o chats con su número). Fuera de ellos es un sticker normal.
 
+### 🆕 Los «stickers con sonido» nuevos de WhatsApp (noviembre 2026)
+
+WhatsApp empezó a probar stickers con sonido propios: se crean desde un video en *Crear sticker › Agregar sonido* y suenan al tocar el ícono de audio. Hoy están en beta y llegan poco a poco: en Android con la beta 2.26.41.3 o posterior, y en iPhone solo a algunos (beta 26.46.10.70 de TestFlight y unas cuentas de la App Store). Si tu iPhone todavía no tiene la opción, no puedes crearlos.
+
+Baileys, la librería que usa el bot, todavía no conoce ese formato nuevo (su última versión es de julio de 2026), así que el bot no puede mandar *ese* tipo de mensaje. Este bot sigue funcionando igual y en cualquier teléfono: crea el sticker y manda su nota de voz. Así tienes stickers con sonido en el iPhone aunque WhatsApp no te deje crearlos, y quien no tenga la versión nueva también los oye. Cuando Baileys lo soporte, se puede agregar el formato nuevo.
+
 ---
 
 ## ✨ Qué mejora respecto a los bots típicos de GitHub
@@ -135,6 +141,13 @@ docker compose up -d --build
 docker compose logs -f      # para ver el QR o el código
 ```
 Los datos persisten en `./bot-data/`.
+
+### En un VPS como servicio (con Aleking al lado)
+```bash
+sudo git clone https://github.com/AlekingXP/sticker-sonoro-bot /opt/sticker-bot
+sudo bash /opt/sticker-bot/deploy/instalar-vps.sh
+```
+Instala ffmpeg y Node 22 (de nodejs.org, con su huella comprobada), crea el usuario `stickerbot`, guarda la sesión y los datos en `/var/lib/sticker-bot`, activa la API solo local con un token nuevo y deja el servicio `sticker-bot` encendido. Te pregunta tu número, el del bot y el enlace de tu canal. Si en el VPS está Aleking, le pasa el token para que Alex pueda publicar stickers en tu canal cuando se lo pidas por WhatsApp. El código para vincular sale en `sudo journalctl -u sticker-bot -f`.
 
 ### Mantenerlo encendido sin Docker
 ```bash
