@@ -94,6 +94,7 @@ Los ajustes de la propia API (token, puerto…) **no** se pueden cambiar desde l
 ### Canal de WhatsApp
 | Método | Ruta | Descripción |
 |---|---|---|
+| GET | `/api/pending` | Stickers sonoros a medias que esperan la otra parte: `chat`, `since`, `waitingFor` (`audio`/`visual`). Sirve para que otro asistente en el mismo número no conteste esa nota de voz |
 | GET | `/api/channel` | El canal configurado: `id`, `name`, `role` (`OWNER`/`ADMIN`/`SUBSCRIBER`…), `canPost`, `subscribers` |
 
 Para publicar, usa las rutas de *Enviar* con `"to": "canal"`.

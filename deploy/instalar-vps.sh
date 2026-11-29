@@ -77,10 +77,18 @@ ask() { # ask "pregunta" VAR_DE_ENTORNO valor_actual
 [ -f "$ENV_FILE" ] || cp "$APP/.env.example" "$ENV_FILE"
 owner="$(ask "Tu número de WhatsApp (dueño), solo dígitos con lada del país:" OWNER "$(get_kv OWNER_NUMBERS)")"
 bot="$(ask "El número de WhatsApp del BOT (el que se vincula), solo dígitos con lada:" BOT "$(get_kv PAIRING_NUMBER)")"
+shared="$(ask "¿El bot usa el MISMO número que Alex? (s/n):" SHARED "$( [ "$(get_kv SHARED_NUMBER)" = true ] && echo s || true)")"
 channel="$(ask "Enlace de tu canal de WhatsApp (https://whatsapp.com/channel/…), o Enter para ponerlo luego:" CHANNEL "$(get_kv CHANNEL)")"
 set_kv OWNER_NUMBERS "$(echo "$owner" | tr -cd '0-9,')"
 set_kv PAIRING_NUMBER "$(echo "$bot" | tr -cd '0-9')"
 [ -n "$channel" ] && set_kv CHANNEL "$(echo "$channel" | tr -cd 'A-Za-z0-9:/._@-')"
+if [[ "$shared" =~ ^[sSyY1] ]]; then
+  # Mismo número que Alex: el bot no toma las respuestas de Alex como órdenes, solo tú lo usas y las fotos que le
+  # mandes a Alex no se vuelven sticker solas (Alex ignora los comandos del bot: .sa, .canal…).
+  set_kv SHARED_NUMBER true
+  set_kv PUBLIC_MODE false
+  set_kv AUTO_STICKER_PRIVATE false
+fi
 set_kv AUTH_DIR "$DATA/auth"
 set_kv DATA_DIR "$DATA/data"
 set_kv API_ENABLED true

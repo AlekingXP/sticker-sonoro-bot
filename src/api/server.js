@@ -213,6 +213,8 @@ export function createApiServer({ bot, state, logger }) {
       return r;
     }],
 
+    ['GET', /^\/api\/pending$/, () => ({ pending: bot.pendingList() })],
+
     ['GET', /^\/api\/channel$/, async () => {
       requireConnected();
       return { channel: await bot.channelInfo({ fresh: true }) };

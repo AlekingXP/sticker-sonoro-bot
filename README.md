@@ -185,6 +185,7 @@ Por seguridad la API viene **apagada**, escucha **solo en tu equipo**, exige un 
 | Variable | Por defecto | Descripción |
 |---|---|---|
 | `OWNER_NUMBERS` | — | Dueños, separados por comas (solo dígitos con código de país) |
+| `SHARED_NUMBER` | `false` | `true` si el bot usa el mismo número que otro asistente (Alex): ignora lo que esa cuenta manda desde sus otros dispositivos |
 | `CHANNEL` | — | Tu canal de WhatsApp para `.canal` (enlace o `…@newsletter`); el bot debe ser administrador |
 | `PAIRING_NUMBER` | — | Si se define, vincula con código en vez de QR |
 | `PREFIXES` | `.,!,/,#` | Prefijos de comando |

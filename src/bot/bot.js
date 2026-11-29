@@ -84,6 +84,7 @@ export class Bot {
     const jid = msg.key.remoteJid;
     if (jid === 'status@broadcast' || isJidBroadcast(jid) || isJidNewsletter(jid)) return;
     if (msg.key.id && this.sentIds.has(msg.key.id)) return; // eco de algo que envió el bot
+    if (this.config.sharedNumber && msg.key.fromMe) return; // lo mandó el otro asistente que usa este número
 
     if (this.config.enabled === false) return; // bot en pausa (desde el panel)
     const m = parseMessage(msg, this.meJid);
@@ -102,7 +103,8 @@ export class Bot {
     if (m.media?.kind === 'sticker') return this.#autoPlay(m);
 
     // 4) En privado, foto/GIF/vídeo sin comando → sticker automático
-    if (!m.isGroup && !m.fromMe && this.config.autoStickerPrivate && ['image', 'gif', 'video'].includes(m.media?.kind)) {
+    // Con número compartido (Alex), solo contesta a sus comandos: una foto suelta es para Alex, no para el bot.
+    if (!m.isGroup && !m.fromMe && !this.config.sharedNumber && this.config.autoStickerPrivate && ['image', 'gif', 'video'].includes(m.media?.kind)) {
       return this.#runCommand(this.commandIndex.get('s'), m, { name: 's', args: [], argText: '', auto: true });
     }
   }
@@ -363,6 +365,11 @@ export class Bot {
     return `${m.chat}|${m.sender}`;
   }
 
+  /** Sticker sonoro a medias que espera la otra parte (para que otro asistente en el mismo número no conteste). */
+  pendingList() {
+    return [...this.pending.entries()].map(([key, p]) => ({ chat: key.split('|')[0], since: p.since || null, waitingFor: p.need || null }));
+  }
+
   startPending(m, data) {
     const key = this.pendingKey(m);
     this.clearPending(key);
@@ -372,7 +379,7 @@ export class Bot {
       this.safe(() => this.reply(m, `⌛ Se agotó el tiempo del sticker sonoro. Usa *${this.prefix}sa* de nuevo cuando quieras.`));
     }, this.config.pendingTimeoutSec * 1000);
     timer.unref?.();
-    this.pending.set(key, { ...data, timer });
+    this.pending.set(key, { ...data, since: Date.now(), timer });
   }
 
   clearPending(key) {

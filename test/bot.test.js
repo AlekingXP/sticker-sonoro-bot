@@ -437,3 +437,26 @@ test('el canal se consulta una vez y se recuerda un rato', async () => {
   await bot.channelInfo();
   assert.equal(sock.channelLookups, 2, 'al cambiar el canal se vuelve a preguntar');
 });
+
+test('número compartido: ignora lo que manda la otra sesión de la misma cuenta (fromMe)', async () => {
+  await rm(dataDir, { recursive: true, force: true });
+  await freshBot({ SHARED_NUMBER: 'true' });
+  const DMx = '5219990000000@s.whatsapp.net';
+  await bot.handle(incoming({ chat: DMx, user: OWNER, text: '.s', fromMe: true, media: image(fx.files['photo.jpg']) }));
+  assert.equal(sock.out().length, 0, 'un «.s» escrito desde la otra sesión no se toma como orden');
+  await bot.handle(incoming({ chat: DMx, user: OWNER, text: '.ping' }));
+  assert.match(sock.out()[0].content.text, /Pong/, 'lo que manda el dueño sí');
+  const mark = sock.sent.length;
+  await bot.handle(incoming({ chat: DMx, user: OWNER, media: image(fx.files['photo.jpg']) }));
+  await bot.handle(incoming({ chat: DMx, user: OWNER, text: 'hola, ¿cómo estás?' }));
+  assert.equal(sock.out(mark).length, 0, 'sin comando no contesta: eso es para Alex');
+});
+
+test('la lista de pendientes dice qué chat espera la otra parte del sonoro', async () => {
+  await bot.handle(incoming({ text: '.sa', quoted: image(fx.files['photo.jpg']) }));
+  const [p] = bot.pendingList();
+  assert.equal(p.chat, GROUP);
+  assert.equal(p.waitingFor, 'audio');
+  await bot.handle(incoming({ text: '.cancelar' }));
+  assert.deepEqual(bot.pendingList(), []);
+});

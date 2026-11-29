@@ -309,6 +309,7 @@ test('canal: se configura por ajustes y se publica con to="canal"', async () => 
   assert.equal((await ctx.call('POST', '/api/send/sticker', { to: 'canal', media: b64(fx.files['photo.jpg']) })).status, 422, 'sin canal configurado');
 
   assert.equal((await ctx.call('PATCH', '/api/settings', { channel: CHANNEL })).status, 200);
+  assert.deepEqual((await ctx.call('GET', '/api/pending')).body, { pending: [] });
   const info = await ctx.call('GET', '/api/channel');
   assert.equal(info.status, 200);
   assert.deepEqual([info.body.channel.name, info.body.channel.canPost], ['Mi canal', true]);
