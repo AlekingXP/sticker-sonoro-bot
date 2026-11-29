@@ -35,7 +35,8 @@ Este bot lo hace bien:
 | No funciona con los nuevos IDs de WhatsApp (LID) | Construido sobre **Baileys 7**: dueños y admins se reconocen por número aunque el mensaje llegue con LID |
 | Permisos inexistentes | Solo el creador, un admin del grupo o el dueño pueden quitar un sonido o cambiar la reproducción automática |
 | Dependencias de procedencia dudosa (forks de Baileys con malware) | Solo paquetes oficiales y auditados, versiones fijas, scripts de instalación bloqueados y comprobación anti-forks (ver *Seguridad*) |
-| Sin pruebas | **37 pruebas automáticas** (conversión real con ffmpeg + flujos completos del bot con un WhatsApp simulado) y un `npm run check` de diagnóstico |
+| Sin forma de manejarlo desde fuera | **API de control remoto** con token, avisos firmados y eventos en vivo, para manejarlo desde tu panel (AlexRPJ) |
+| Sin pruebas | **51 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
 
 ---
 
@@ -130,6 +131,30 @@ npm i -g pm2 && pm2 start src/index.js --name sticker-bot && pm2 save
 
 ---
 
+## 🛰️ Control remoto desde tu panel (AlexRPJ)
+
+El bot trae una **API HTTP opcional** para manejarlo desde un panel web como AlexRPJ:
+
+- ver si está conectado y mostrar el **QR** o pedir un **código de vinculación**;
+- **pausar o reanudar** el bot y cambiar ajustes en caliente (paquete, autor, prefijos, límites…);
+- listar, **escuchar**, renombrar y borrar stickers sonoros, o **crearlos desde el panel**;
+- **enviar** textos, stickers y sonoros a cualquier chat o grupo;
+- recibir **avisos firmados** (webhooks) y **eventos en vivo**: conectado/desconectado, QR nuevo, sonoro creado, errores.
+
+Activarla:
+```bash
+npm run token     # genera API_TOKEN y WEBHOOK_SECRET
+```
+Pon en `.env` `API_ENABLED=true` y el `API_TOKEN` generado, y reinicia. La API queda en `http://127.0.0.1:8787/api`.
+
+- 📖 Guía completa (rutas, eventos, HTTPS, ejemplos): **[docs/API.md](docs/API.md)**
+- 🧩 Cliente listo para copiar en AlexRPJ: **[examples/alexrpj-client.js](examples/alexrpj-client.js)**
+- 📨 Receptor de avisos con verificación de firma: **[examples/webhook-receiver.js](examples/webhook-receiver.js)**
+
+Por seguridad la API viene **apagada**, escucha **solo en tu equipo**, exige un token de 32+ caracteres, bloquea IPs tras 10 intentos fallidos, limita los envíos por minuto y **no puede leer tus conversaciones**.
+
+---
+
 ## ⚙️ Configuración (`.env`)
 
 | Variable | Por defecto | Descripción |
@@ -153,6 +178,7 @@ npm i -g pm2 && pm2 start src/index.js --name sticker-bot && pm2 save
 | `AUTH_DIR` / `DATA_DIR` | `auth` / `data` | Rutas de sesión y datos |
 | `FFMPEG_PATH` | `ffmpeg` | Ruta a ffmpeg |
 | `LOG_LEVEL` / `BAILEYS_LOG_LEVEL` | `info` / `silent` | Registro |
+| `API_*` / `WEBHOOK_*` | apagado | API de control y avisos: ver [docs/API.md](docs/API.md) |
 
 ---
 
@@ -163,6 +189,11 @@ src/
   index.js          Conexión (QR/código), reconexión, eventos
   config.js         Lectura de .env
   check.js          Diagnóstico (npm run check)
+  settings.js       Ajustes editables en caliente (validados con lista blanca)
+  api/
+    server.js       API HTTP de control remoto (token, límites, CORS, SSE)
+    webhooks.js     Avisos firmados con HMAC y reintentos
+  tools/token.js    Generador de secretos (npm run token)
   bot/
     bot.js          Enrutado, sesiones de .sa, reproducción automática, permisos, envíos
     commands.js     Todos los comandos y el menú
@@ -173,7 +204,9 @@ src/
     ffmpeg.js       Ejecución de ffmpeg con tiempos límite y sondeo de archivos
     store.js        Base de datos JSON con escritura atómica + audios en disco
     util.js         Cola de trabajos, LRU, anti-spam
-test/               Pruebas (node --test)
+examples/          Cliente para AlexRPJ y receptor de avisos
+docs/API.md        Documentación de la API
+test/              Pruebas (node --test)
 ```
 
 Datos guardados en `data/`: `db.json` (vínculos sticker → audio, ajustes por chat, estadísticas) y `sounds/` (audios `.ogg` y copia de cada sticker sonoro `.webp`).

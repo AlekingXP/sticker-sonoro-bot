@@ -13,6 +13,7 @@ import path from 'node:path';
 const EMPTY = () => ({ version: 1, sounds: {}, chats: {}, stats: { stickers: 0, sonoros: 0, plays: 0 } });
 
 export const shaToHex = (sha) => Buffer.from(sha, 'base64').toString('hex');
+export const hexToSha = (hex) => (/^[0-9a-f]{64}$/i.test(hex) ? Buffer.from(hex, 'hex').toString('base64') : null);
 
 export class Store {
   constructor(dir) {

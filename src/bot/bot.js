@@ -10,6 +10,9 @@ import * as mediaLib from '../lib/media.js';
 import { UserError } from '../lib/errors.js';
 import { createLimiter, LruMap, Cooldown, fold, sha256b64 } from '../lib/util.js';
 import { parseMessage, parseCommand, downloadMedia, isVisual, isSound, userPart } from './message.js';
+import { EventBus } from '../lib/events.js';
+import { isAnimatedWebp } from '../lib/webp.js';
+import { shaToHex } from '../lib/store.js';
 import { buildCommands } from './commands.js';
 
 const IGNORED_TYPES = new Set([
@@ -21,8 +24,9 @@ const IGNORED_TYPES = new Set([
 ]);
 
 export class Bot {
-  constructor({ config, store, logger, download = downloadMedia, media = mediaLib }) {
+  constructor({ config, store, logger, download = downloadMedia, media = mediaLib, events = new EventBus() }) {
     this.config = config;
+    this.events = events;
     this.store = store;
     this.log = logger;
     this.downloader = download;
@@ -77,6 +81,7 @@ export class Bot {
     if (jid === 'status@broadcast' || isJidBroadcast(jid) || isJidNewsletter(jid)) return;
     if (msg.key.id && this.sentIds.has(msg.key.id)) return; // eco de algo que envió el bot
 
+    if (this.config.enabled === false) return; // bot en pausa (desde el panel)
     const m = parseMessage(msg, this.meJid);
     if (!m.type || IGNORED_TYPES.has(m.type)) return;
 
@@ -118,6 +123,7 @@ export class Bot {
       await this.safe(() => this.reply(m, `⚠️ ${err.message}`));
     } else {
       this.log.error('Fallo en comando:', err?.stack || err);
+      this.events.publish('error', { message: String(err?.message || err), chat: m.chat });
       await this.safe(() => this.reply(m, '❌ Algo salió mal procesando eso. Inténtalo de nuevo o con otro archivo.'));
     }
     await this.react(m, '❌');
@@ -163,16 +169,37 @@ export class Bot {
   }
 
   sendSticker(m, webp, animated, quoted = m.msg) {
-    return this.send(m.chat, { sticker: webp, isAnimated: !!animated, width: 512, height: 512, mimetype: 'image/webp' }, this.sendOptions(m, quoted));
+    return this.sendStickerTo(m.chat, webp, animated, this.sendOptions(m, quoted));
   }
 
-  async sendVoice(m, voice, quoted = m.msg) {
-    await this.safe(() => this.sock.sendPresenceUpdate?.('recording', m.chat));
+  sendVoice(m, voice, quoted = m.msg) {
+    return this.sendVoiceTo(m.chat, voice, this.sendOptions(m, quoted));
+  }
+
+  /** Envía un sticker a cualquier chat (lo usan los comandos y la API). */
+  sendStickerTo(jid, webp, animated, options = {}) {
+    return this.send(jid, { sticker: webp, isAnimated: !!animated, width: 512, height: 512, mimetype: 'image/webp' }, options);
+  }
+
+  /** Envía una nota de voz (OGG/Opus con forma de onda) a cualquier chat. */
+  async sendVoiceTo(jid, voice, options = {}) {
+    await this.safe(() => this.sock.sendPresenceUpdate?.('recording', jid));
     return this.send(
-      m.chat,
+      jid,
       { audio: voice.ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: voice.seconds, waveform: voice.waveform },
-      this.sendOptions(m, quoted)
+      options
     );
+  }
+
+  /** Envía un sticker sonoro guardado (sticker + su nota de voz citándolo) a un chat. */
+  async sendSonoro(jid, sha, options = {}) {
+    const entry = this.store.sound(sha);
+    if (!entry) throw new UserError('Ese sticker sonoro no existe.');
+    const webp = await this.store.readSticker(entry);
+    let quoted = options.quoted;
+    if (webp) quoted = (await this.sendStickerTo(jid, webp, isAnimatedWebp(webp), { ...options })) || quoted;
+    await this.sendVoiceTo(jid, await this.store.readSoundAudio(entry), { ...options, ...(quoted ? { quoted } : {}) });
+    return entry;
   }
 
   /* ================================================================ */
@@ -313,6 +340,38 @@ export class Bot {
    *  visual: { media, buffer }  — imagen/GIF/vídeo/sticker
    *  audio:  { media, buffer }  — audio, nota de voz o vídeo con sonido
    */
+  /**
+   * Prepara un sticker sonoro SIN enviarlo ni guardarlo (lo usan WhatsApp y la API).
+   *  visualBuffer: imagen/GIF/vídeo/sticker · audioBuffer: audio o vídeo con sonido
+   *  linkSha: si se da, se vincula ese sticker existente tal cual (no se recodifica).
+   */
+  async makeSonoro({ visualBuffer, audioBuffer, linkSha = null, mode = 'contain', packName, publisher }) {
+    const cfg = this.config;
+    const voice = await this.cpu(() =>
+      this.media.toVoiceNote(audioBuffer, { maxSeconds: cfg.maxAudioSeconds, normalize: cfg.normalizeAudio, trimSilence: cfg.trimSilence })
+    );
+    if (linkSha) return { sha: linkSha, webp: visualBuffer || null, animated: null, voice, cut: false, linked: true };
+    const st = await this.cpu(() =>
+      this.media.createSticker(visualBuffer, { mode, maxSeconds: cfg.maxStickerSeconds, packName, publisher, emojis: ['🔊'] })
+    );
+    this.store.bump('stickers');
+    return { sha: sha256b64(st.webp), webp: st.webp, animated: st.animated, voice, cut: !!st.cut, linked: false };
+  }
+
+  /** Datos públicos de un sonoro (para la API y los eventos). */
+  sonoroInfo(sha, entry = this.store.sound(sha)) {
+    if (!entry) return null;
+    return {
+      id: shaToHex(sha),
+      name: entry.name,
+      seconds: entry.seconds,
+      plays: entry.plays || 0,
+      chat: entry.chat,
+      hasSticker: !!entry.sticker,
+      createdAt: new Date(entry.createdAt).toISOString()
+    };
+  }
+
   async createSonoro(m, { visual, audio, name = null, mode = 'contain' }) {
     const cfg = this.config;
     await this.react(m, '⏳');
@@ -325,32 +384,22 @@ export class Bot {
       }
     }
 
-    const voice = await this.cpu(() =>
-      this.media.toVoiceNote(audio.buffer, { maxSeconds: cfg.maxAudioSeconds, normalize: cfg.normalizeAudio, trimSilence: cfg.trimSilence })
-    );
-
-    let sha;
-    let webp = null;
+    // Si vinculamos uno existente, el sticker que ya tienes en favoritos pasa a sonar tal cual.
+    const made = await this.makeSonoro({
+      visualBuffer: visual.buffer,
+      audioBuffer: audio.buffer,
+      linkSha: linkExisting ? visual.media.fileSha256 : null,
+      mode,
+      ...this.packFor(m)
+    });
+    const { sha, webp, voice, cut } = made;
     let quoted = m.msg;
-    let cut = false;
-    if (linkExisting) {
-      // Vinculamos el sticker tal cual: el que ya tienes en favoritos pasa a sonar.
-      sha = visual.media.fileSha256;
-      webp = visual.buffer || null;
-    } else {
-      const st = await this.cpu(() =>
-        this.media.createSticker(visual.buffer, { mode, maxSeconds: cfg.maxStickerSeconds, ...this.packFor(m), emojis: ['🔊'] })
-      );
-      webp = st.webp;
-      cut = !!st.cut;
-      sha = sha256b64(webp);
-      quoted = (await this.sendSticker(m, webp, st.animated)) || m.msg;
-      this.store.bump('stickers');
-    }
+    if (!made.linked) quoted = (await this.sendSticker(m, webp, made.animated)) || m.msg;
 
     await this.store.saveSound(sha, { ...voice, name, creator: m.sender, creatorAlt: m.senderAlt, chat: m.chat, webp });
     await this.sendVoice(m, voice, quoted);
     await this.react(m, '✅');
+    this.events.publish('sonoro.created', { ...this.sonoroInfo(sha), source: 'whatsapp', linked: made.linked });
 
     const notes = [];
     if (cut) notes.push(`✂️ El vídeo se recortó a ${cfg.maxStickerSeconds}s (límite de WhatsApp).`);
@@ -379,6 +428,7 @@ export class Bot {
       const voice = await this.store.readSoundAudio(entry);
       await this.sendVoice(m, voice, m.msg);
       this.store.markPlayed(sha);
+      this.events.publish('sonoro.played', { id: shaToHex(sha), chat: m.chat });
     } catch (err) {
       if (err?.code === 'ENOENT') {
         this.log.warn('Audio perdido en disco, se elimina el vínculo:', entry.file);

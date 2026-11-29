@@ -19,6 +19,10 @@ import { Store } from './lib/store.js';
 import { setFfmpegPath, checkFfmpeg } from './lib/ffmpeg.js';
 import { setAnimatedEncoder } from './lib/media.js';
 import { Bot } from './bot/bot.js';
+import { EventBus } from './lib/events.js';
+import { applyStoredSettings } from './settings.js';
+import { createApiServer } from './api/server.js';
+import { startWebhooks } from './api/webhooks.js';
 
 const config = loadEnvAndConfig();
 const log = createLogger(config.logLevel);
@@ -37,7 +41,49 @@ async function main() {
   setAnimatedEncoder(ff.animatedEncoder);
 
   const store = await Store.open(config.dataDir);
-  const bot = new Bot({ config, store, logger: log });
+  const applied = applyStoredSettings(config, store); // ajustes cambiados desde el panel
+  const events = new EventBus();
+  const bot = new Bot({ config, store, logger: log, events });
+  if (Object.keys(applied).length) log.info(`⚙️  Ajustes del panel aplicados: ${Object.keys(applied).join(', ')}`);
+
+  // Estado de la conexión, compartido con la API (el panel puede mostrar el QR o pedir un código).
+  const link = { connection: 'connecting', registered: false, me: null, qr: null, pairingCode: null, requestPairingCode: null };
+  const setLink = (patch) => {
+    Object.assign(link, patch);
+    events.publish('connection', { connection: link.connection, linked: link.registered, me: link.me, ...(patch.reason ? { reason: patch.reason } : {}) });
+  };
+
+  let api = null;
+  if (config.api.enabled) {
+    if (config.api.token.length < 32) {
+      log.error('🔒 API desactivada: API_TOKEN debe tener al menos 32 caracteres. Genera uno con: npm run token');
+    } else {
+      api = createApiServer({ bot, state: link, logger: log });
+      try {
+        const addr = await api.start();
+        log.info(`🛰️  API de control escuchando en http://${addr.address}:${addr.port}/api (token requerido)`);
+        if (!['127.0.0.1', '::1', 'localhost'].includes(config.api.host)) {
+          log.warn('La API escucha fuera de este equipo: ponla detrás de HTTPS (proxy inverso o túnel) antes de exponerla a Internet.');
+        }
+      } catch (err) {
+        log.error('No se pudo iniciar la API:', err?.message || err);
+        api = null;
+      }
+    }
+  }
+
+  let webhooks = null;
+  if (config.webhook.url) {
+    if (config.webhook.secret.length < 16) {
+      log.error('🔒 Avisos desactivados: WEBHOOK_SECRET debe tener al menos 16 caracteres (npm run token).');
+    } else {
+      if (!/^https:\/\//.test(config.webhook.url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:|\/)/.test(config.webhook.url)) {
+        log.warn('WEBHOOK_URL no usa HTTPS: los avisos viajarían sin cifrar.');
+      }
+      webhooks = startWebhooks({ events, url: config.webhook.url, secret: config.webhook.secret, filter: config.webhook.events, logger: log });
+      log.info(`📨 Avisos activados hacia ${new URL(config.webhook.url).host}`);
+    }
+  }
 
   log.info(`🤖 ${config.botName} · prefijos: ${config.prefixes.join(' ')} · trabajos simultáneos: ${config.maxJobs}`);
   if (!config.owners.length) log.warn('OWNER_NUMBERS está vacío: solo el propio número del bot tendrá permisos de dueño.');
@@ -70,6 +116,7 @@ async function main() {
       }
     }
 
+    link.connection = 'connecting';
     sock = makeWASocket({
       ...(version ? { version } : {}),
       logger: baileysLogger,
@@ -84,17 +131,28 @@ async function main() {
     bot.attach(sock);
     const current = sock;
     let pairingRequested = false;
+    link.registered = !!state.creds.registered;
+    link.requestPairingCode = async (phone) => {
+      if (current.authState.creds.registered) throw new Error('El bot ya está vinculado');
+      const code = await current.requestPairingCode(phone);
+      link.pairingCode = code?.match(/.{1,4}/g)?.join('-') || code;
+      events.publish('pairing.code', { code: link.pairingCode });
+      return link.pairingCode;
+    };
 
     current.ev.on('creds.update', saveCreds);
 
     current.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
       if (qr && !current.authState.creds.registered) {
+        if (qr !== link.qr) {
+          link.qr = qr;
+          events.publish('qr', { qr });
+        }
         if (config.pairingNumber) {
           if (!pairingRequested) {
             pairingRequested = true;
             try {
-              const code = await current.requestPairingCode(config.pairingNumber);
-              const pretty = code?.match(/.{1,4}/g)?.join('-') || code;
+              const pretty = await link.requestPairingCode(config.pairingNumber);
               log.info(`🔑 Código de vinculación para +${config.pairingNumber}: \x1b[1m${pretty}\x1b[0m`);
               log.info('   WhatsApp → Dispositivos vinculados → Vincular dispositivo → "Vincular con número de teléfono".');
             } catch (err) {
@@ -110,6 +168,7 @@ async function main() {
 
       if (connection === 'open') {
         retries = 0;
+        setLink({ connection: 'open', registered: true, me: current.user?.id?.split(':')[0] || null, qr: null, pairingCode: null });
         log.info(`✅ Conectado como ${current.user?.name || ''} (${current.user?.id?.split(':')[0]}). Escribe ${config.prefixes[0]}menu en cualquier chat.`);
       }
 
@@ -117,6 +176,8 @@ async function main() {
         if (stopping || current !== sock) return;
         const code = lastDisconnect?.error?.output?.statusCode;
         const reason = lastDisconnect?.error?.message || 'desconocido';
+        setLink({ connection: code === DisconnectReason.loggedOut ? 'logged_out' : 'close', reason: `${code ?? '?'}: ${reason}` });
+        if (code === DisconnectReason.loggedOut) Object.assign(link, { registered: false, me: null });
         if (code === DisconnectReason.loggedOut) {
           log.warn('🔒 La sesión se cerró desde el teléfono. Borro las credenciales: vuelve a vincular el bot.');
           await rm(config.authDir, { recursive: true, force: true });
@@ -161,6 +222,8 @@ async function main() {
     if (stopping) return;
     stopping = true;
     log.info('Guardando y saliendo…');
+    webhooks?.stop();
+    await api?.stop().catch(() => {});
     try {
       await store.flush();
     } catch (err) {

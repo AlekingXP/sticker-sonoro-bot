@@ -55,6 +55,7 @@ export function buildCommands(bot) {
         );
         await bot.sendSticker(m, st.webp, st.animated);
         bot.store.bump('stickers');
+        bot.events.publish('sticker.created', { chat: m.chat, animated: st.animated, auto: !!auto, source: 'whatsapp' });
         // Si era un sticker sonoro, el nuevo conserva el sonido.
         if (src.kind === 'sticker' && src.fileSha256) await bot.store.copySound(src.fileSha256, sha256b64(st.webp), st.webp);
         await bot.react(m, '✅');
@@ -189,10 +190,7 @@ export function buildCommands(bot) {
         if (Number.isFinite(n)) {
           const item = list[n - 1];
           if (!item) return bot.reply(m, `No existe el n.º ${n}. Hay ${list.length}.`);
-          const webp = await bot.store.readSticker(item);
-          let quoted = m.msg;
-          if (webp) quoted = (await bot.sendSticker(m, webp, isAnimatedWebp(webp))) || m.msg;
-          await bot.sendVoice(m, await bot.store.readSoundAudio(item), quoted);
+          await bot.sendSonoro(m.chat, item.sha, bot.sendOptions(m));
           return;
         }
         const lines = list.slice(0, 30).map((s, i) => `${i + 1}. ${s.name ? `*${s.name}*` : '_sin nombre_'} · ${s.seconds}s · ▶️ ${s.plays}`);
@@ -211,7 +209,9 @@ export function buildCommands(bot) {
         const entry = bot.store.sound(src.fileSha256);
         if (!entry) return bot.reply(m, 'Ese sticker no tiene sonido vinculado.');
         if (!(await bot.canManage(m, entry))) return bot.reply(m, '🔒 Solo quien lo creó, un admin del grupo o el dueño del bot puede quitarlo.');
+        const info = bot.sonoroInfo(src.fileSha256);
         await bot.store.removeSound(src.fileSha256);
+        bot.events.publish('sonoro.deleted', { id: info.id, chat: m.chat, source: 'whatsapp' });
         return bot.reply(m, '🔇 Sonido eliminado de ese sticker.');
       }
     },

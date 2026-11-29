@@ -44,7 +44,29 @@ export function loadConfig(env = process.env) {
     fetchWaVersion: bool(env.FETCH_WA_VERSION, true),
     ffmpegPath: env.FFMPEG_PATH || '',
     logLevel: env.LOG_LEVEL || 'info',
-    baileysLogLevel: env.BAILEYS_LOG_LEVEL || 'silent'
+    baileysLogLevel: env.BAILEYS_LOG_LEVEL || 'silent',
+    // false = el bot está en pausa (ignora mensajes). Se cambia desde la API.
+    enabled: true,
+
+    /* ---- API de control remoto (panel AlexRPJ) ---- */
+    api: {
+      enabled: bool(env.API_ENABLED, false),
+      host: env.API_HOST || '127.0.0.1', // solo este equipo; usa 0.0.0.0 detrás de un proxy HTTPS
+      port: clamp(num(env.API_PORT, 8787), 0, 65535),
+      token: String(env.API_TOKEN || ''),
+      corsOrigins: list(env.API_CORS_ORIGINS),
+      trustProxy: bool(env.API_TRUST_PROXY, false),
+      maxBodyMB: clamp(num(env.API_MAX_BODY_MB, 25), 1, 200),
+      ratePerMin: clamp(num(env.API_RATE_PER_MIN, 120), 1, 10_000),
+      sendPerMin: clamp(num(env.API_SEND_PER_MIN, 20), 1, 1000)
+    },
+
+    /* ---- Avisos hacia AlexRPJ (webhooks firmados) ---- */
+    webhook: {
+      url: env.WEBHOOK_URL || '',
+      secret: String(env.WEBHOOK_SECRET || ''),
+      events: list(env.WEBHOOK_EVENTS) // vacío = todos
+    }
   };
 }
 

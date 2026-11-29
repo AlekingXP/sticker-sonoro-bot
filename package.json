@@ -12,7 +12,8 @@
     "dev": "node --watch src/index.js",
     "test": "node --test --test-concurrency=1 test/*.test.js",
     "check": "node src/check.js",
-    "audit": "npm audit --omit=dev && npm audit signatures"
+    "audit": "npm audit --omit=dev && npm audit signatures",
+    "token": "node src/tools/token.js"
   },
   "engines": {
     "node": ">=20.12.0"

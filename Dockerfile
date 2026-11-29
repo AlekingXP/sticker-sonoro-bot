@@ -15,4 +15,5 @@ ENV NODE_ENV=production \
     DATA_DIR=/data/store
 
 VOLUME ["/data"]
+EXPOSE 8787
 CMD ["node", "src/index.js"]
