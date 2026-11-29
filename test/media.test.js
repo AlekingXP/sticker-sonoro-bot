@@ -108,3 +108,27 @@ test('computeWaveform normaliza a 0–100', () => {
   assert.ok(w[0] < w[63]);
   assert.deepEqual(Array.from(computeWaveform(Buffer.alloc(0))), new Array(64).fill(0));
 });
+
+test('modo largo: un video de 40 s cabe como sticker de hasta 60 s y 1 MB', async () => {
+  const { mkdtemp, readFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const { runFfmpeg } = await import('../src/lib/ffmpeg.js');
+  const { createSticker, LONG, LIMITS } = await import('../src/lib/media.js');
+  const { getWebpInfo } = await import('../src/lib/webp.js');
+  const dir = await mkdtemp(path.join(tmpdir(), 'sabot-long-'));
+  try {
+    const file = path.join(dir, 'largo.mp4');
+    await runFfmpeg(['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=480x360:r=25:d=40', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file]);
+    const buf = await readFile(file);
+    const normal = await createSticker(buf, {});
+    assert.equal(normal.cut, true, 'sin modo largo se corta a 10 s');
+    const st = await createSticker(buf, { long: true, maxSeconds: LONG.seconds });
+    assert.ok(st.animated);
+    assert.ok(st.webp.length <= LONG.bytes, `pesa ${st.webp.length}`);
+    assert.equal(getWebpInfo(st.webp).width, LIMITS.size);
+    assert.ok(!st.cut || st.seconds >= 30, 'conserva al menos 30 s');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

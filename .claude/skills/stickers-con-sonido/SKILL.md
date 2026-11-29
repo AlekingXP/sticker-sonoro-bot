@@ -15,6 +15,7 @@ Repo del bot: `AlekingXP/sticker-sonoro-bot` (Node 20+, Baileys 7, ffmpeg). En e
 | Comando | Quién | Qué hace |
 |---|---|---|
 | `.sa [nombre]` | todos* | Video con sonido → sticker con sonido (un mensaje con bocina). Foto/GIF/sticker → pide el audio; audio → pide la imagen |
+| `.sa largo [nombre]` | todos* | En prueba: hasta 60 s de video y audio (escalera `LONG_ATTEMPTS` en media.js, hasta 1 MB) |
 | `.s [crop/circulo] [Pack\|Autor]` | todos* | Foto/GIF/video → sticker 512×512 |
 | `.sonidos [n]` | todos* | Lista los sonoros; `.sonidos 3` manda el 3 (con sonido) |
 | `.take`, `.toimg`, `.nota`, `.quitarsonido`, `.autoaudio`, `.cancelar`, `.menu`, `.estado`, `.ping` | todos* | Lo de siempre |
@@ -63,6 +64,11 @@ Trucos de implementación (todos en `src/lib/soundsticker.js` y `src/bot/bot.js`
 - **Tipo de envío:** Baileys pone `type="media"` y `mediatype="sticker"` mirando `message.stickerMessage`. Se le deja ver con `Object.create({ stickerMessage })`: protobufjs solo escribe propiedades propias, así el sticker no sale repetido.
 - Se manda con `sock.relayMessage(jid, mensaje, { messageId: generateMessageIDV2(...) })`, y se guarda en `sentCache` por si piden reintento.
 - **Si falla el envío**, el bot manda el clásico (sticker + nota de voz). En **canales** siempre va el clásico (ahí la media no se cifra; el formato nuevo no está probado).
+
+## Duración
+
+- Animados normales: 500 KB y 10 s (estándar de WhatsApp para stickers). La escalera `VIDEO_ATTEMPTS` baja calidad hasta caber.
+- El sticker con sonido real capturado pesaba ~790 KB: para los nativos WhatsApp acepta más. `.sa largo` prueba hasta 60 s / 1 MB (un video de 60 s con mucho movimiento quedó en ~860 KB en ~12 s de proceso). **Pendiente confirmar en el iPhone del dueño** si suena y se ve completo; si sí, se puede volver el modo normal.
 
 ## Si WhatsApp cambia el formato: cómo investigar
 

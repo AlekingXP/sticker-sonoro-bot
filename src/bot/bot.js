@@ -661,14 +661,14 @@ export class Bot {
           throw new UserError('Ese vídeo no tiene sonido 🔇 Envía otro audio (o *.cancelar*).');
         }
         this.clearPending(key);
-        await this.createSonoro(m, { visual: p.visual, audio: { media, buffer }, name: p.name, mode: p.mode });
+        await this.createSonoro(m, { visual: p.visual, audio: { media, buffer }, name: p.name, mode: p.mode, long: p.long });
         return true;
       }
       if (p.need === 'visual' && isVisual(media)) {
         await this.react(m, '⏳');
         const visual = { media, buffer: await this.download(media) };
         this.clearPending(key);
-        await this.createSonoro(m, { visual, audio: p.audio, name: p.name, mode: p.mode });
+        await this.createSonoro(m, { visual, audio: p.audio, name: p.name, mode: p.mode, long: p.long });
         return true;
       }
     } catch (err) {
@@ -688,14 +688,22 @@ export class Bot {
    *  visualBuffer: imagen/GIF/vídeo/sticker · audioBuffer: audio o vídeo con sonido
    *  linkSha: si se da, se vincula ese sticker existente tal cual (no se recodifica).
    */
-  async makeSonoro({ visualBuffer, audioBuffer, linkSha = null, mode = 'contain', packName, publisher }) {
+  async makeSonoro({ visualBuffer, audioBuffer, linkSha = null, mode = 'contain', packName, publisher, long = false }) {
     const cfg = this.config;
+    const audioSeconds = long ? Math.max(cfg.maxAudioSeconds, this.media.LONG?.seconds ?? 60) : cfg.maxAudioSeconds;
     const voice = await this.cpu(() =>
-      this.media.toVoiceNote(audioBuffer, { maxSeconds: cfg.maxAudioSeconds, normalize: cfg.normalizeAudio, trimSilence: cfg.trimSilence })
+      this.media.toVoiceNote(audioBuffer, { maxSeconds: audioSeconds, normalize: cfg.normalizeAudio, trimSilence: cfg.trimSilence })
     );
     if (linkSha) return { sha: linkSha, webp: visualBuffer || null, animated: null, voice, cut: false, linked: true };
     const st = await this.cpu(() =>
-      this.media.createSticker(visualBuffer, { mode, maxSeconds: cfg.maxStickerSeconds, packName, publisher, emojis: ['🔊'] })
+      this.media.createSticker(visualBuffer, {
+        mode,
+        maxSeconds: long ? (this.media.LONG?.seconds ?? 60) : cfg.maxStickerSeconds,
+        packName,
+        publisher,
+        emojis: ['🔊'],
+        long
+      })
     );
     this.store.bump('stickers');
     return { sha: sha256b64(st.webp), webp: st.webp, animated: st.animated, voice, cut: !!st.cut, linked: false };
@@ -715,7 +723,7 @@ export class Bot {
     };
   }
 
-  async createSonoro(m, { visual, audio, name = null, mode = 'contain' }) {
+  async createSonoro(m, { visual, audio, name = null, mode = 'contain', long = false }) {
     const cfg = this.config;
     await this.react(m, '⏳');
     const linkExisting = visual.media.kind === 'sticker' && !!visual.media.fileSha256 && mode === 'contain';
@@ -733,6 +741,7 @@ export class Bot {
       audioBuffer: audio.buffer,
       linkSha: linkExisting ? visual.media.fileSha256 : null,
       mode,
+      long,
       ...this.packFor(m)
     });
     const { sha, webp, voice, cut } = made;
@@ -750,8 +759,11 @@ export class Bot {
     this.events.publish('sonoro.created', { ...this.sonoroInfo(sha), source: 'whatsapp', linked: made.linked });
 
     const notes = [];
-    if (cut) notes.push(`✂️ El vídeo se recortó a ${cfg.maxStickerSeconds}s (límite de WhatsApp).`);
-    if (voice.cut) notes.push(`✂️ El audio se recortó a ${cfg.maxAudioSeconds}s.`);
+    if (long) notes.push('🧪 Modo largo (en prueba): menos calidad para que quepa más tiempo. Dime si en tu teléfono suena completo.');
+    const maxV = long ? (this.media.LONG?.seconds ?? 60) : cfg.maxStickerSeconds;
+    const maxA = long ? Math.max(cfg.maxAudioSeconds, this.media.LONG?.seconds ?? 60) : cfg.maxAudioSeconds;
+    if (cut) notes.push(`✂️ El vídeo se recortó a ${maxV}s${long ? '' : ' (límite de WhatsApp)'}.`);
+    if (voice.cut) notes.push(`✂️ El audio se recortó a ${maxA}s.`);
     if (!native && !this.autoPlayEnabled(m.chat)) notes.push(`ℹ️ La reproducción automática está apagada aquí (*${this.prefix}autoaudio on*).`);
     await this.reply(
       m,
