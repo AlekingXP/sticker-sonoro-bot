@@ -9,7 +9,8 @@ import { loadEnvAndConfig } from './config.js';
 import { setFfmpegPath, checkFfmpeg, runFfmpeg, getFfmpegPath } from './lib/ffmpeg.js';
 import { createSticker, toVoiceNote, setAnimatedEncoder, LIMITS, withTmp } from './lib/media.js';
 import { readStickerMetadata, getWebpInfo } from './lib/webp.js';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 
 const config = loadEnvAndConfig();
@@ -27,6 +28,43 @@ if (major > 20 || (major === 20 && minor >= 12)) ok(`Node.js ${process.versions.
 else bad(`Node.js ${process.versions.node} — se necesita 20.12 o superior`);
 
 ok(`sharp ${sharp.versions?.sharp || ''} (libvips ${sharp.versions?.vips || '?'})`);
+
+// Seguridad: el Baileys instalado debe ser el oficial y no debe haber "forks" de Baileys
+// (en npm han circulado copias maliciosas como "lotusbail" que roban la sesión de WhatsApp).
+{
+  const req = createRequire(import.meta.url);
+  try {
+    const pkg = JSON.parse(await readFile(req.resolve('@whiskeysockets/baileys/package.json'), 'utf8'));
+    const repo = String(pkg.repository?.url || pkg.repository || '');
+    if (/github\.com[/:]WhiskeySockets\/Baileys(\.git)?$/i.test(repo)) ok(`Baileys oficial ${pkg.version} (${repo.replace(/^git\+(ssh:\/\/git@|https:\/\/)/, '')})`);
+    else bad(`El paquete de Baileys no apunta al repositorio oficial: "${repo}"`);
+  } catch (err) {
+    bad(`No se encontró @whiskeysockets/baileys: ${err.message}`);
+  }
+  const found = [];
+  const nm = path.resolve('node_modules');
+  const scan = async (dir, depth = 0) => {
+    let entries = [];
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      const full = path.join(dir, e.name);
+      if (e.name.startsWith('@')) await scan(full, depth);
+      else {
+        const rel = path.relative(nm, full).split(path.sep).filter((s) => s !== 'node_modules').join('/');
+        if (/bail/i.test(e.name) && rel !== '@whiskeysockets/baileys') found.push(rel);
+        if (depth < 4) await scan(path.join(full, 'node_modules'), depth + 1);
+      }
+    }
+  };
+  await scan(nm);
+  if (found.length) bad(`Paquetes sospechosos tipo "fork de Baileys" instalados: ${found.join(', ')} — bórralos y desvincula los dispositivos en WhatsApp.`);
+  else ok('Ningún fork no oficial de Baileys en node_modules');
+}
 
 if (config.ffmpegPath) setFfmpegPath(config.ffmpegPath);
 const ff = await checkFfmpeg();

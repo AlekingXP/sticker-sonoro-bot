@@ -40,6 +40,8 @@ export function loadConfig(env = process.env) {
     normalizeAudio: bool(env.NORMALIZE_AUDIO, true),
     trimSilence: bool(env.TRIM_SILENCE, true),
     reactions: bool(env.REACTIONS, true),
+    // Consulta (solo lectura) el número de versión de WhatsApp Web en el repo oficial de Baileys.
+    fetchWaVersion: bool(env.FETCH_WA_VERSION, true),
     ffmpegPath: env.FFMPEG_PATH || '',
     logLevel: env.LOG_LEVEL || 'info',
     baileysLogLevel: env.BAILEYS_LOG_LEVEL || 'silent'

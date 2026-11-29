@@ -12,7 +12,7 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import qrcode from 'qrcode-terminal';
-import { rm } from 'node:fs/promises';
+import { rm, chmod } from 'node:fs/promises';
 import { loadEnvAndConfig } from './config.js';
 import { createLogger } from './lib/logger.js';
 import { Store } from './lib/store.js';
@@ -59,11 +59,15 @@ async function main() {
 
   const connect = async () => {
     const { state, saveCreds } = await useMultiFileAuthState(config.authDir);
+    // La carpeta de sesión da acceso total a la cuenta: solo el usuario actual puede leerla.
+    await chmod(config.authDir, 0o700).catch(() => {});
     let version;
-    try {
-      ({ version } = await fetchLatestBaileysVersion());
-    } catch {
-      /* sin red hacia GitHub: Baileys usa su versión integrada */
+    if (config.fetchWaVersion) {
+      try {
+        ({ version } = await fetchLatestBaileysVersion());
+      } catch {
+        /* sin red hacia GitHub: Baileys usa su versión integrada */
+      }
     }
 
     sock = makeWASocket({

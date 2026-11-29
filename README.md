@@ -34,6 +34,7 @@ Este bot lo hace bien:
 | Un vídeo pesado congela el bot | **Cola de trabajos** con límite de conversiones simultáneas + anti-spam por usuario y por chat |
 | No funciona con los nuevos IDs de WhatsApp (LID) | Construido sobre **Baileys 7**: dueños y admins se reconocen por número aunque el mensaje llegue con LID |
 | Permisos inexistentes | Solo el creador, un admin del grupo o el dueño pueden quitar un sonido o cambiar la reproducción automática |
+| Dependencias de procedencia dudosa (forks de Baileys con malware) | Solo paquetes oficiales y auditados, versiones fijas, scripts de instalación bloqueados y comprobación anti-forks (ver *Seguridad*) |
 | Sin pruebas | **37 pruebas automáticas** (conversión real con ffmpeg + flujos completos del bot con un WhatsApp simulado) y un `npm run check` de diagnóstico |
 
 ---
@@ -78,7 +79,7 @@ Requisitos: **Node.js 20.12+** y **ffmpeg** (con libwebp, libopus y libx264; las
 
 ```bash
 git clone <tu-repo> sticker-audio-bot && cd sticker-audio-bot
-npm install
+npm ci                    # instala exactamente las versiones auditadas
 cp .env.example .env      # edita OWNER_NUMBERS, PACK_NAME, etc.
 npm run check             # diagnóstico: prueba conversiones reales sin conectarse
 npm start
@@ -130,6 +131,7 @@ npm i -g pm2 && pm2 start src/index.js --name sticker-bot && pm2 save
 | `MAX_JOBS` | nº CPUs (máx. 4) | Conversiones simultáneas |
 | `NORMALIZE_AUDIO` / `TRIM_SILENCE` | `true` / `true` | Procesado de audio |
 | `REACTIONS` | `true` | Reacciones ⏳ ✅ ❌ |
+| `FETCH_WA_VERSION` | `true` | Leer la versión de WhatsApp Web del repo oficial de Baileys (`false` = no conectarse a GitHub) |
 | `AUTH_DIR` / `DATA_DIR` | `auth` / `data` | Rutas de sesión y datos |
 | `FFMPEG_PATH` | `ffmpeg` | Ruta a ffmpeg |
 | `LOG_LEVEL` / `BAILEYS_LOG_LEVEL` | `info` / `silent` | Registro |
@@ -177,6 +179,37 @@ Generan sus propios vídeos, fotos y audios con ffmpeg y comprueban, entre otras
 - **El sticker sonoro no suena**: el bot tiene que estar en ese chat, `.autoaudio` debe estar `on` y hay un enfriamiento de `PLAY_COOLDOWN_SEC` por chat. Si editaste el sticker con otra app, cambia su huella: vuelve a vincularlo con `.sa`.
 - **"Conexión reemplazada"**: el bot se está ejecutando dos veces con la misma sesión. Deja solo una.
 - **Se cerró la sesión**: el bot borra `auth/` y muestra un QR nuevo.
+
+## 🔒 Seguridad
+
+En npm han circulado **copias maliciosas de Baileys**. La más conocida es *lotusbail*: más de 56 000 descargas, robaba la sesión, los mensajes y los contactos, y dejaba vinculado el dispositivo del atacante. Hay más de 160 nombres de paquetes parecidos. Por eso este proyecto:
+
+- **No copia código de otros bots**: todo `src/` está escrito desde cero.
+- **Usa solo el Baileys oficial** (`@whiskeysockets/baileys`, del repo `WhiskeySockets/Baileys`). `npm run check` lo verifica y avisa si aparece cualquier otro paquete "tipo Baileys" en `node_modules`.
+- **Fija versiones exactas** con integridad verificada en `package-lock.json`. Todas vienen de `registry.npmjs.org`.
+- **Bloquea los scripts de instalación** de las dependencias (`.npmrc` → `ignore-scripts=true`), la vía típica del malware en npm. Ninguna dependencia los necesita.
+- **Protege la sesión**: la carpeta `auth/` se crea con permisos solo para tu usuario.
+
+**Auditoría hecha sobre esta versión:**
+- `npm audit`: 0 vulnerabilidades.
+- `npm audit signatures`: 78/78 paquetes con firma del registro verificada.
+- Baileys, libsignal, sharp, pino y protobufjs tienen **prueba de procedencia** (SLSA): npm certifica que se compilaron en GitHub Actions desde sus repos oficiales.
+- `whatsapp-rust-bridge` (cifrado Signal en WebAssembly, dependencia directa de Baileys): revisado a mano. Su WebAssembly solo importa funciones de cifrado, logs y números aleatorios, y no contiene URLs ni nombres de APIs de red. El código que lo envuelve no importa nada externo.
+- Escaneo de todas las dependencias buscando webhooks de Discord o Telegram, pastebin, ngrok, lectura de credenciales y código ofuscado: **nada**.
+- Prueba en ejecución registrando cada conexión: el bot **solo** se conecta a `web.whatsapp.com` y a `raw.githubusercontent.com` (una lectura del número de versión en el repo oficial de Baileys; desactívala con `FETCH_WA_VERSION=false`).
+- Nuestro código no hace ninguna conexión de red. Solo ejecuta ffmpeg **sin shell** y con los argumentos como lista, así que no hay inyección de comandos.
+
+Para repetir la auditoría tú mismo:
+```bash
+npm ci            # instala exactamente lo del package-lock.json
+npm run audit     # vulnerabilidades + firmas y procedencia
+npm run check     # Baileys oficial, sin forks, conversiones de prueba
+```
+
+Buenas prácticas:
+- Nunca instales "versiones mejoradas" de Baileys de terceros (`*bail*`, `baileys-pro`, `@alguien/baileys`…).
+- No compartas la carpeta `auth/`: quien la tenga controla la cuenta.
+- Revisa de vez en cuando *WhatsApp → Dispositivos vinculados* y cierra lo que no reconozcas.
 
 ## ⚖️ Aviso
 

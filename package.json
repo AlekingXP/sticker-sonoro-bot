@@ -11,7 +11,8 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "test": "node --test --test-concurrency=1 test/*.test.js",
-    "check": "node src/check.js"
+    "check": "node src/check.js",
+    "audit": "npm audit --omit=dev && npm audit signatures"
   },
   "engines": {
     "node": ">=20.12.0"
@@ -28,8 +29,8 @@
   "private": true,
   "dependencies": {
     "@whiskeysockets/baileys": "7.0.0-rc14",
-    "pino": "^10.4.0",
-    "qrcode-terminal": "^0.12.0",
-    "sharp": "^0.35.6"
+    "pino": "10.4.0",
+    "qrcode-terminal": "0.12.0",
+    "sharp": "0.35.6"
   }
 }
