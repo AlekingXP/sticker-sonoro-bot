@@ -306,6 +306,30 @@ export class Bot {
     return true;
   }
 
+  /**
+   * ¿Nuestra receta de la firma de streaming da la misma que la del sticker real capturado? Baja su audio cifrado
+   * y prueba las variantes. Devuelve el nombre de la que coincide, '' si ninguna, o null si no se pudo revisar.
+   */
+  async checkSidecarRecipe() {
+    const { SIDECAR_VARIANTS } = await import('../lib/sidecar.js');
+    const real = await this.capturedSoundSticker();
+    if (!real?.audioBytes) return null;
+    const audio = proto.Message.AudioMessage.decode(real.audioBytes);
+    if (!audio.streamingSidecar?.length || !audio.url) return null;
+    try {
+      const res = await fetch(audio.url, { headers: { Origin: 'https://web.whatsapp.com' } });
+      if (!res.ok) return null;
+      const enc = Buffer.from(await res.arrayBuffer());
+      const keys = await getMediaKeys(audio.mediaKey, 'audio');
+      for (const v of Object.keys(SIDECAR_VARIANTS)) {
+        if (streamingSidecar(enc, keys, v).equals(Buffer.from(audio.streamingSidecar))) return v;
+      }
+      return '';
+    } catch {
+      return null;
+    }
+  }
+
   /** Envía un sticker sonoro guardado (sticker + su nota de voz citándolo) a un chat. */
   async sendSonoro(jid, sha, options = {}) {
     const entry = this.store.sound(sha);

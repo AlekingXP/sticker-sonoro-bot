@@ -353,6 +353,36 @@ ${tip}`);
     },
 
     {
+      name: 'prueba',
+      aliases: ['pruebas', 'diagnostico', 'test'],
+      ownerOnly: true,
+      heavy: true,
+      description: 'Todas las pruebas del sticker con sonido de una vez (responde a un sticker sonoro)',
+      async run({ m }) {
+        const src = [m.quoted?.media, m.media].find((x) => x?.kind === 'sticker');
+        const sha = src?.fileSha256 && bot.store.sound(src.fileSha256) ? src.fileSha256 : null;
+        if (!sha) return bot.reply(m, `📌 Responde a un *sticker sonoro* (de los que hice con *${p()}sa*) con *${p()}prueba*.`);
+        if (!(await bot.capturedSoundSticker())) {
+          return bot.reply(m, `Primero necesito uno real: escribe *${p()}captura* y reenvíame un sticker con sonido de WhatsApp.`);
+        }
+        await bot.react(m, '⏳');
+        const entry = bot.store.sound(sha);
+        await bot.reply(m, '🧪 *Prueba 1 de 3*: imagen del sticker real con *TU audio*. Toca la bocina.');
+        await bot.replayCapturedSoundSticker(m.chat, { mode: 'audio', sha });
+        await bot.reply(m, '🧪 *Prueba 2 de 3*: *TU imagen* con el audio del sticker real. Toca la bocina.');
+        await bot.replayCapturedSoundSticker(m.chat, { mode: 'sticker', sha });
+        await bot.reply(m, '🧪 *Prueba 3 de 3*: *todo tuyo* (imagen y audio). Toca la bocina.');
+        const webp = await bot.store.readSticker(entry);
+        await bot.sendSoundStickerTo(m.chat, webp, isAnimatedWebp(webp), await bot.store.readSoundAudio(entry));
+        const recipe = await bot.checkSidecarRecipe();
+        const sidecar =
+          recipe === null ? 'no pude revisarla' : recipe === '' ? 'ninguna receta coincide ❌' : `coincide la receta «${recipe}» ✅`;
+        await bot.react(m, '✅');
+        return bot.reply(m, `📋 Firma de streaming del audio: ${sidecar}.\n\n*Dime cuáles sonaron:* 1, 2 y/o 3, y si en cada una sonó TU voz o la del sticker real.`);
+      }
+    },
+
+    {
       name: 'repetir',
       aliases: ['replay', 'repite'],
       ownerOnly: true,
