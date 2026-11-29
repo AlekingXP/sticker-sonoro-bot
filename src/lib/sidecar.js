@@ -23,7 +23,7 @@ export const SIDECAR_VARIANTS = {
  * enc: el archivo cifrado tal cual se sube (cuerpo + 10 bytes de firma al final).
  * keys: { iv, macKey } del archivo (getMediaKeys de Baileys).
  */
-export function streamingSidecar(enc, { iv, macKey }, variant = 'ivBody') {
+export function streamingSidecar(enc, { iv, macKey }, variant = 'ivBody') { // ivBody: la de la receta fija (RECIPE)
   const v = SIDECAR_VARIANTS[variant];
   if (!v) throw new Error(`variante desconocida: ${variant}`);
   const file = Buffer.from(enc);

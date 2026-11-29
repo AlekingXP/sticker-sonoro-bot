@@ -22,6 +22,15 @@
  */
 import { randomBytes } from 'node:crypto';
 
+/**
+ * LA RECETA FIJA, la de la prueba 3 que sonó y se guardó en favoritos con su audio en un iPhone (29 nov 2026):
+ *  - el audio se cifra y se sube como «audio» (no ptt), sin forma de onda;
+ *  - el campo 74 del contextInfo del audio lleva { 1: 1, 2: la mediaKey del mismo audio };
+ *  - la firma de streaming (campo 18) es la receta «ivBody» de sidecar.js.
+ * No se cambia sin volver a probar con .prueba en un teléfono.
+ */
+export const RECIPE = Object.freeze({ audioType: 'audio', link: 'audiokey', sidecar: 'ivBody' });
+
 export const SOUND_STICKER_FIELD = 134; // Message: el envoltorio nuevo
 export const STICKER_AUDIO_FIELD = 26; // StickerMessage: el audio
 export const AUDIO_LINK_FIELD = 74; // ContextInfo del audio: { 1: 1, 2: huella }

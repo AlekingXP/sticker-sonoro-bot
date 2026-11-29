@@ -335,24 +335,6 @@ ${tip}`);
     },
 
     {
-      name: 'nativo',
-      aliases: ['consonido', 'bocina', 'stickersonido'],
-      heavy: true,
-      description: 'Manda un sticker sonoro como sticker con sonido de WhatsApp (formato nuevo, en prueba)',
-      async run({ m }) {
-        const src = [m.quoted?.media, m.media].find((x) => x?.kind === 'sticker');
-        const entry = src?.fileSha256 ? bot.store.sound(src.fileSha256) : null;
-        if (!entry) {
-          return bot.reply(m, `📌 Responde a un *sticker sonoro* (de los que hice con *${p()}sa*) con *${p()}nativo* y te lo mando como sticker con sonido de WhatsApp.`);
-        }
-        await bot.react(m, '⏳');
-        const webp = (await bot.store.readSticker(entry)) || (await bot.download(src));
-        await bot.sendSoundStickerTo(m.chat, webp, isAnimatedWebp(webp), await bot.store.readSoundAudio(entry));
-        await bot.react(m, '✅');
-      }
-    },
-
-    {
       name: 'prueba',
       aliases: ['pruebas', 'diagnostico', 'test'],
       ownerOnly: true,
@@ -488,9 +470,7 @@ export function menuText(bot) {
     `• *${p}nota* — audio/vídeo → nota de voz`,
     `• *${p}estado* · *${p}ping*`,
     '',
-    bot.config.soundStickerMode === 'nativo'
-      ? '💡 Guarda tus stickers con sonido en ⭐ favoritos: suenan en cualquier chat al tocar la bocina.'
-      : '💡 Guarda tus stickers sonoros en ⭐ favoritos: cuando alguien los envíe en un chat con el bot, sonarán automáticamente.',
+    '💡 Guarda tus stickers con sonido en ⭐ favoritos: suenan en cualquier chat al tocar la bocina.',
     bot.config.autoStickerPrivate ? '💡 Por privado, cualquier foto o vídeo que me mandes se vuelve sticker.' : ''
   ]
     .filter((l, i, arr) => !(l === '' && arr[i - 1] === '') && !(l === '' && i === arr.length - 1))

@@ -25,10 +25,11 @@ Message
 ```
 
 - El audio se cifra y se sube como audio normal (llaves de audio, ruta `t62.7114`), sin `ptt` ni forma de onda.
-- La firma de streaming (`streamingSidecar`) se calcula como WhatsApp: HMAC-SHA256 por tramos de 64 KiB de IV + archivo cifrado (con su firma final), primeros 10 bytes (`src/lib/sidecar.js`).
+- La firma de streaming (`streamingSidecar`) es HMAC-SHA256 con la llave de firma del audio, por tramos de 64 KiB de IV + archivo cifrado (sin sus 10 bytes de firma final), primeros 10 bytes (`src/lib/sidecar.js`, receta `ivBody`).
+- **La receta es fija** (`RECIPE` en `src/lib/soundsticker.js`): es la que sonó y se guardó en favoritos con su audio en un iPhone. No tiene ajustes en `.env`; si se cambia, hay que volver a probarla con `.prueba`.
 - Como protobufjs no escribe campos que no conoce, los campos nuevos se escriben como bytes ya armados.
 
-**Si el formato nuevo falla** (por ejemplo, si WhatsApp lo cambia), el bot manda en automático el modo clásico: el sticker y su nota de voz. Ese modo funciona en cualquier versión. Con `SOUND_STICKER_MODE=clasico` siempre se usa el clásico. En el modo clásico, el bot reconoce la huella del sticker cuando alguien lo reenvía en un chat donde está el bot y contesta con su nota de voz.
+**Si el envío falla** (por ejemplo, si WhatsApp cambia el formato), el bot manda en automático el modo clásico: el sticker y su nota de voz. Ese modo funciona en cualquier versión. En el modo clásico, el bot reconoce la huella del sticker cuando alguien lo reenvía en un chat donde está el bot y contesta con su nota de voz.
 
 **En canales** se publica sticker + nota de voz: en los canales los archivos no van cifrados y el formato nuevo no está probado ahí.
 
@@ -50,7 +51,7 @@ Message
 | Permisos inexistentes | Solo el creador, un admin del grupo o el dueño pueden quitar un sonido o cambiar la reproducción automática |
 | Dependencias de procedencia dudosa (forks de Baileys con malware) | Solo paquetes oficiales y auditados, versiones fijas, scripts de instalación bloqueados y comprobación anti-forks (ver *Seguridad*) |
 | Sin forma de manejarlo desde fuera | **API de control remoto** con token, avisos firmados y eventos en vivo, para manejarlo desde tu panel (AlexRPJ) |
-| Sin pruebas | **71 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
+| Sin pruebas | **70 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
 
 ---
 
@@ -99,10 +100,8 @@ Para que el bot pueda publicar, **su número tiene que ser administrador del can
 | `.captura` | Durante 3 minutos describe cómo viene por dentro un sticker que le reenvíes, incluso los campos que Baileys no conoce. Lo guarda en `data/capturas/` |
 | `.prueba` | Responde a un sticker sonoro: manda 3 variantes (sticker real + tu audio, tu sticker + audio real, todo tuyo) y revisa la firma de streaming |
 | `.repetir` · `.repetir audio` · `.repetir sticker` | Reenvía el sticker con sonido capturado, tal cual o mezclado con el tuyo |
-| `.nativo` | Responde a un sticker sonoro: lo manda como sticker con sonido |
 
 `npm run capturas` vuelve a describir las capturas (`-- --todo` con todos los valores, `-- --audio` prueba con qué llave se baja el audio y compara la firma de streaming).
-Ajustes finos en `.env`: `SOUND_STICKER_MODE` (nativo/clasico), `SOUND_STICKER_LINK` (qué va en el campo 74; `audiokey` por defecto), `SOUND_STICKER_SIDECAR` (`ivBodyMac` por defecto), `SOUND_STICKER_AUDIO_TYPE` (`audio`).
 
 ### 🎙️ Otros
 `.nota` (audio/vídeo → nota de voz) · `.menu` · `.estado` · `.ping`

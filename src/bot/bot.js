@@ -8,7 +8,7 @@
 import { isJidBroadcast, isJidNewsletter, jidNormalizedUser, prepareWAMessageMedia, generateMessageIDV2, getMediaKeys, proto } from '@whiskeysockets/baileys';
 import { readFile } from 'node:fs/promises';
 import { streamingSidecar } from '../lib/sidecar.js';
-import { audioBytesFor, installRawEncode, soundStickerFromParts, splitSoundSticker, stickerBytesFor } from '../lib/soundsticker.js';
+import { RECIPE, audioBytesFor, installRawEncode, soundStickerFromParts, splitSoundSticker, stickerBytesFor } from '../lib/soundsticker.js';
 import { parseFields, serializeFields } from '../lib/protowire.js';
 import * as mediaLib from '../lib/media.js';
 import { UserError } from '../lib/errors.js';
@@ -221,27 +221,21 @@ export class Bot {
     stickerMessage.stickerSentTs = Date.now();
     // Se guarda el archivo cifrado del audio al subirlo: hace falta para su firma de streaming.
     let audioEnc = null;
-    const audioType = this.config.soundStickerAudioType;
     const { audioMessage } = await prepareWAMessageMedia(
       { audio: voice.ogg, mimetype: 'audio/ogg; codecs=opus', seconds: voice.seconds },
       {
         ...opts,
-        ...(audioType !== 'audio' ? { mediaTypeOverride: audioType } : {}),
         upload: async (encFilePath, info) => {
           audioEnc = await readFile(encFilePath).catch(() => null);
           return this.sock.waUploadToServer(encFilePath, info);
         }
       }
     );
-    const sidecar = this.config.soundStickerSidecar;
-    if (sidecar !== 'none' && audioEnc && audioMessage.mediaKey) {
-      audioMessage.streamingSidecar = streamingSidecar(audioEnc, await getMediaKeys(audioMessage.mediaKey, audioType), sidecar);
-    }
-    const pick = { audiokey: audioMessage.mediaKey, sticker: stickerMessage.fileSha256, stickerenc: stickerMessage.fileEncSha256, audio: audioMessage.fileSha256 };
-    const link = pick[this.config.soundStickerLink] ?? null;
+    if (!audioEnc || !audioMessage.mediaKey) throw new Error('No pude preparar el audio del sticker con sonido');
+    audioMessage.streamingSidecar = streamingSidecar(audioEnc, await getMediaKeys(audioMessage.mediaKey, RECIPE.audioType), RECIPE.sidecar);
     return {
       stickerBytes: stickerBytesFor(proto, stickerMessage),
-      audioBytes: audioBytesFor(proto, audioMessage, link),
+      audioBytes: audioBytesFor(proto, audioMessage, audioMessage.mediaKey), // RECIPE.link: la clave del mismo audio
       stickerMessage
     };
   }
@@ -330,9 +324,9 @@ export class Bot {
     }
   }
 
-  /** ¿Se manda como sticker con sonido de WhatsApp? (no en canales: ahí la media no va cifrada). */
+  /** ¿Se manda como sticker con sonido de WhatsApp? Siempre, salvo en canales (ahí la media no va cifrada). */
   wantsNative(jid) {
-    return this.config.soundStickerMode === 'nativo' && !isJidNewsletter(jid);
+    return !isJidNewsletter(jid);
   }
 
   /**

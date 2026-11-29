@@ -488,13 +488,3 @@ test('.sa manda el sticker con sonido de WhatsApp en un solo mensaje; si falla, 
   assert.match(back.at(-1).content.text, /Sticker sonoro listo/);
 });
 
-test('con SOUND_STICKER_MODE=clasico se manda sticker + nota de voz', async () => {
-  await rm(dataDir, { recursive: true, force: true });
-  await freshBot({ SOUND_STICKER_MODE: 'clasico' });
-  let relayed = 0;
-  sock.waUploadToServer = async () => ({ mediaUrl: 'https://x/y', directPath: '/v/t62.7114-24/x.enc' });
-  sock.relayMessage = async () => relayed++;
-  await bot.handle(incoming({ text: '.sa', quoted: video(fx.files['clip.mp4']) }));
-  assert.equal(relayed, 0);
-  assert.ok(sock.out().some((x) => x.content.audio));
-});
