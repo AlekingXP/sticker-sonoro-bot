@@ -85,6 +85,32 @@ function showText(s) {
 export function describe(buf, { depth = 0, maxDepth = 8, maxLines = 120 } = {}) {
   const lines = [];
   const pad = (d) => '  '.repeat(d);
+  // Bytes largos repetidos (la misma huella en dos lugares) llevan la misma letra: se ve qué apunta a qué sin
+  // mostrar el valor.
+  const seen = new Map();
+  const count = new Map();
+  const tally = (fields) => {
+    for (const f of fields) {
+      if (f.type !== 'bytes') continue;
+      if (f.value.length >= 16 && asText(f.value) === null) {
+        const k = Buffer.from(f.value).toString('hex');
+        count.set(k, (count.get(k) || 0) + 1);
+      }
+      const nested = asMessage(f.value);
+      if (nested) tally(nested);
+    }
+  };
+  try {
+    tally(parseFields(buf));
+  } catch {
+    /* se reporta abajo */
+  }
+  const label = (bytes) => {
+    const k = Buffer.from(bytes).toString('hex');
+    if ((count.get(k) || 0) < 2) return '';
+    if (!seen.has(k)) seen.set(k, String.fromCharCode(65 + seen.size));
+    return ` #${seen.get(k)}`;
+  };
   const walk = (fields, d) => {
     for (const f of fields) {
       if (lines.length >= maxLines) return;
@@ -99,7 +125,7 @@ export function describe(buf, { depth = 0, maxDepth = 8, maxLines = 120 } = {}) 
           lines.push(`${pad(d)}${f.n} {`);
           walk(nested, d + 1);
           lines.push(`${pad(d)}}`);
-        } else lines.push(`${pad(d)}${f.n} <bytes ${f.value.length}>`);
+        } else lines.push(`${pad(d)}${f.n} <bytes ${f.value.length}${label(f.value)}>`);
       }
     }
   };

@@ -5,7 +5,8 @@
  * No depende de la conexión: recibe el socket con `attach(sock)`, así sobrevive a las
  * reconexiones y se puede probar con un socket falso.
  */
-import { isJidBroadcast, isJidNewsletter, jidNormalizedUser } from '@whiskeysockets/baileys';
+import { isJidBroadcast, isJidNewsletter, jidNormalizedUser, prepareWAMessageMedia, generateMessageIDV2, proto } from '@whiskeysockets/baileys';
+import { buildSoundStickerMessage, installRawEncode } from '../lib/soundsticker.js';
 import * as mediaLib from '../lib/media.js';
 import { UserError } from '../lib/errors.js';
 import { createLimiter, LruMap, Cooldown, fold, sha256b64 } from '../lib/util.js';
@@ -201,6 +202,33 @@ export class Bot {
       { audio: voice.ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: voice.seconds, waveform: voice.waveform },
       options
     );
+  }
+
+  /**
+   * Sticker con sonido de verdad (formato nuevo de WhatsApp): un solo mensaje con el ícono de la bocina.
+   * Sube el sticker y el audio y los manda juntos (lib/soundsticker.js).
+   */
+  async sendSoundStickerTo(jid, webp, animated, voice) {
+    if (!this.sock?.relayMessage || !this.sock?.waUploadToServer) throw new Error('El bot no está conectado');
+    installRawEncode(proto);
+    const opts = { upload: this.sock.waUploadToServer, jid, mediaUploadTimeoutMs: 60_000 };
+    const { stickerMessage } = await prepareWAMessageMedia(
+      { sticker: webp, isAnimated: !!animated, width: 512, height: 512, mimetype: 'image/webp' },
+      opts
+    );
+    stickerMessage.stickerSentTs = Date.now();
+    const { audioMessage } = await prepareWAMessageMedia(
+      { audio: voice.ogg, mimetype: 'audio/ogg; codecs=opus', seconds: voice.seconds },
+      opts
+    );
+    const pick = { sticker: stickerMessage.fileSha256, stickerenc: stickerMessage.fileEncSha256, audio: audioMessage.fileSha256 };
+    const link = pick[this.config.soundStickerLink] ?? null;
+    const message = buildSoundStickerMessage(proto, { stickerMessage, audioMessage, link });
+    const id = generateMessageIDV2(this.sock.user?.id);
+    await this.sock.relayMessage(jid, message, { messageId: id });
+    this.sentIds.set(id, true);
+    this.sentCache.set(id, message); // por si alguien pide reintento
+    return { key: { remoteJid: jid, fromMe: true, id }, message };
   }
 
   /** Envía un sticker sonoro guardado (sticker + su nota de voz citándolo) a un chat. */

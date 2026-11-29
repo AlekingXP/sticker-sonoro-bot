@@ -335,6 +335,24 @@ ${tip}`);
     },
 
     {
+      name: 'nativo',
+      aliases: ['consonido', 'bocina', 'stickersonido'],
+      heavy: true,
+      description: 'Manda un sticker sonoro como sticker con sonido de WhatsApp (formato nuevo, en prueba)',
+      async run({ m }) {
+        const src = [m.quoted?.media, m.media].find((x) => x?.kind === 'sticker');
+        const entry = src?.fileSha256 ? bot.store.sound(src.fileSha256) : null;
+        if (!entry) {
+          return bot.reply(m, `📌 Responde a un *sticker sonoro* (de los que hice con *${p()}sa*) con *${p()}nativo* y te lo mando como sticker con sonido de WhatsApp.`);
+        }
+        await bot.react(m, '⏳');
+        const webp = (await bot.store.readSticker(entry)) || (await bot.download(src));
+        await bot.sendSoundStickerTo(m.chat, webp, isAnimatedWebp(webp), await bot.store.readSoundAudio(entry));
+        await bot.react(m, '✅');
+      }
+    },
+
+    {
       name: 'captura',
       aliases: ['capturar', 'capture', 'debugsticker'],
       ownerOnly: true,
