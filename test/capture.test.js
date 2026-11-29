@@ -66,3 +66,19 @@ test('la captura solo guarda stickers, solo mientras está encendida, y no rompe
   assert.equal(seen.length, 1, 'apagada otra vez: nada');
   await rm(dir, { recursive: true, force: true });
 });
+
+test('un campo que Baileys no conoce se captura aunque no haya sticker', async () => {
+  const cap = new Capture({});
+  const seen = [];
+  cap.onItem = (it) => seen.push(it);
+  installCapture(proto, cap);
+  cap.start('c');
+  // Campo 250 (desconocido) con un mensaje dentro: Baileys lo tira al leer.
+  const inner = Buffer.from([0x0a, 0x03, 0x61, 0x62, 0x63]); // 1: "abc"
+  const raw = Buffer.concat([Buffer.from([0xd2, 0x0f, inner.length]), inner]);
+  proto.Message.decode(raw);
+  assert.equal(seen.length, 1);
+  assert.match(seen[0].kinds.join(), /campos nuevos/);
+  assert.match(seen[0].tree, /250 \{/);
+  cap.stop();
+});

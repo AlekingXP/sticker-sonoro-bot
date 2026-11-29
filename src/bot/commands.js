@@ -345,6 +345,14 @@ ${tip}`);
           return bot.reply(m, '👌 Captura apagada.');
         }
         bot.capture.start(m.chat);
+        bot.captureReported = false;
+        clearTimeout(bot.captureEndTimer);
+        bot.captureEndTimer = setTimeout(() => {
+          if (!bot.captureReported) {
+            bot.safe(() => bot.reply(m, '📡 Pasaron 3 minutos y no me llegó ningún sticker aquí: WhatsApp no se lo entregó al bot. Mándale captura de esto a quien programa el bot.'));
+          }
+        }, 3 * 60 * 1000);
+        bot.captureEndTimer.unref?.();
         return bot.reply(
           m,
           '📡 Captura encendida 3 minutos. Ahora *reenvíame aquí un sticker con sonido* (de los nuevos de WhatsApp, los del iconito de bocina). Te contesto cómo viene por dentro, sin datos privados.'

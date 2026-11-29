@@ -78,6 +78,7 @@ export class Bot {
 
   async handle(msg) {
     try {
+      if (this.capture.active) this.#noteCaptureArrival(msg);
       await this.#route(msg);
     } catch (err) {
       this.log.error('Error manejando mensaje:', err?.stack || err);
@@ -225,6 +226,16 @@ export class Bot {
   /* Captura (.captura): cómo viene un formato nuevo de WhatsApp      */
   /* ================================================================ */
 
+  /** Con .captura encendida: qué le llegó al bot en ese chat, aunque no traiga nada que se pueda capturar. */
+  #noteCaptureArrival(msg) {
+    if (msg?.key?.remoteJid !== this.capture.chat || (msg.key.id && this.sentIds.has(msg.key.id))) return;
+    const types = Object.keys(msg.message || {}).filter((k) => k !== 'messageContextInfo');
+    if (types.some((t) => t === 'conversation' || t === 'extendedTextMessage')) return; // los comandos y textos no
+    const stub = msg.messageStubType ? ` · llegó vacío (stub ${msg.messageStubType}${msg.messageStubParameters?.length ? `: ${msg.messageStubParameters.join(', ')}` : ''})` : '';
+    this.captureArrivals = [...(this.captureArrivals || []), `${types.join(', ') || 'sin contenido'}${stub}`].slice(-5);
+    this.#scheduleCaptureReport();
+  }
+
   #scheduleCaptureReport() {
     clearTimeout(this.captureTimer);
     // Un sticker con sonido puede llegar en varias partes: se espera un momento y se reportan juntas.
@@ -235,7 +246,14 @@ export class Bot {
   async reportCapture() {
     const items = this.capture.take();
     const chat = this.capture.chat;
-    if (!items.length || !chat) return;
+    const arrivals = this.captureArrivals || [];
+    this.captureArrivals = [];
+    if (!chat || (!items.length && !arrivals.length)) return;
+    this.captureReported = true;
+    if (!items.length) {
+      await this.send(chat, { text: `📡 Me llegó: ${arrivals.join(' | ')}\nPero no traía nada nuevo que capturar. Mándale captura de esto a quien programa el bot.` });
+      return;
+    }
     await this.send(chat, { text: `📡 Capturé ${items.length} mensaje(s). Mándale captura de esto a quien programa el bot (no lleva datos privados):` });
     for (const [i, it] of items.entries()) {
       await this.send(chat, { text: `*${i + 1}.* ${it.kinds.join(', ')} · ${it.size} bytes\n\`\`\`\n${it.tree.slice(0, 3500)}\n\`\`\`` });

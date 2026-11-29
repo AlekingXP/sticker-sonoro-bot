@@ -20,6 +20,7 @@ export class Capture {
     this.chat = null;
     this.items = [];
     this.onItem = null;
+    this.encode = null; // proto.Message.encode(m).finish(): para notar campos que Baileys no conoce
   }
 
   start(chat, ms = 3 * 60 * 1000) {
@@ -46,6 +47,14 @@ export class Capture {
       return;
     }
     const kinds = [...new Set([...json.matchAll(new RegExp(WATCH, 'g'))].map((x) => x[1]))];
+    // Un formato nuevo trae campos que Baileys no conoce y tira al leer: al volver a escribirlo, faltan bytes.
+    let unknown = 0;
+    try {
+      if (this.encode) unknown = raw.length - this.encode(decoded).length;
+    } catch {
+      unknown = 0;
+    }
+    if (unknown > 0) kinds.push(`campos nuevos (${unknown} bytes)`);
     if (!kinds.length) return;
     let tree;
     try {
@@ -70,7 +79,7 @@ export class Capture {
     if (!this.dir) return;
     try {
       await mkdir(this.dir, { recursive: true, mode: 0o700 });
-      const base = path.join(this.dir, `${item.at}-${item.kinds.join('+')}`);
+      const base = path.join(this.dir, `${item.at}-${item.kinds.join('+').replace(/[^\w+]+/g, '_')}`);
       await writeFile(`${base}.bin`, item.raw, { mode: 0o600 });
       await writeFile(`${base}.txt`, item.tree, { mode: 0o600 });
     } catch (err) {
@@ -79,26 +88,29 @@ export class Capture {
   }
 }
 
-let installed = false;
+let target = null; // la captura que mira el gancho (la última instalada)
 
 /**
  * Engancha proto.Message.decode de Baileys (una sola vez) para que la captura vea los bytes de cada mensaje.
  * Si algo falla dentro del gancho, el mensaje se lee igual que siempre.
  */
 export function installCapture(proto, capture) {
-  if (installed || !proto?.Message?.decode) return false;
+  if (!proto?.Message?.decode) return false;
+  capture.encode = (m) => proto.Message.encode(m).finish();
+  const first = target === null;
+  target = capture;
+  if (!first) return true;
   const original = proto.Message.decode;
   proto.Message.decode = function decodeWithCapture(input, length) {
     const msg = original.call(this, input, length);
-    if (capture.active && input instanceof Uint8Array && length === undefined) {
+    if (target?.active && input instanceof Uint8Array && length === undefined) {
       try {
-        capture.consider(input, msg);
+        target.consider(input, msg);
       } catch {
         /* la captura nunca rompe la lectura */
       }
     }
     return msg;
   };
-  installed = true;
   return true;
 }
