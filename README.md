@@ -73,12 +73,30 @@ En **chats privados**, cualquier foto, GIF o vídeo que le mandes al bot sin com
 
 ---
 
+## ⚡ Inicio rápido (5 minutos)
+
+1. Instala **Node.js 20.12+** y **ffmpeg** en el equipo o servidor donde vivirá el bot (debe estar encendido 24/7 para responder).
+2. Descarga y prepara el bot:
+   ```bash
+   git clone https://github.com/AlekingXP/sticker-sonoro-bot.git && cd sticker-sonoro-bot
+   npm ci
+   cp .env.example .env
+   ```
+3. Abre `.env` y pon tu número en `OWNER_NUMBERS` (solo dígitos con código de país, ej. `5215512345678`).
+4. Comprueba que todo está bien: `npm run check`
+5. Arranca: `npm start` y escanea el QR desde el teléfono del bot (*WhatsApp → Dispositivos vinculados → Vincular dispositivo*).
+6. Escribe `.menu` en cualquier chat con el bot. Para probar un sticker sonoro: responde a un vídeo con sonido con `.sa`.
+
+> Usa un **número secundario** para el bot (ver *Aviso*). Puede ser el mismo teléfono con WhatsApp Business o una segunda SIM.
+
+---
+
 ## 🚀 Instalación
 
 Requisitos: **Node.js 20.12+** y **ffmpeg** (con libwebp, libopus y libx264; las versiones normales los traen).
 
 ```bash
-git clone <tu-repo> sticker-audio-bot && cd sticker-audio-bot
+git clone https://github.com/AlekingXP/sticker-sonoro-bot.git && cd sticker-sonoro-bot
 npm ci                    # instala exactamente las versiones auditadas
 cp .env.example .env      # edita OWNER_NUMBERS, PACK_NAME, etc.
 npm run check             # diagnóstico: prueba conversiones reales sin conectarse
