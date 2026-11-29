@@ -19,6 +19,7 @@ import { makeFixtures } from './helpers.js';
 const TOKEN = 'test-token-0123456789-abcdefghijklmnop';
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 const GROUP = '120363000000000009@g.us';
+const CHANNEL = '120363888888888888@newsletter';
 
 class FakeSock {
   constructor() {
@@ -33,6 +34,10 @@ class FakeSock {
     return wa;
   }
   async sendPresenceUpdate() {}
+  async newsletterMetadata(type, key) {
+    if (key !== CHANNEL) throw new Error('not found');
+    return { id: CHANNEL, thread_metadata: { name: { text: 'Mi canal' } }, viewer_metadata: { role: this.channelRole || 'OWNER' } };
+  }
   async onWhatsApp(num) {
     return num.startsWith('52') ? [{ jid: `${num}@s.whatsapp.net`, exists: true }] : [{ jid: `${num}@s.whatsapp.net`, exists: false }];
   }
@@ -296,4 +301,34 @@ test('el cliente de ejemplo para AlexRPJ funciona contra la API real', async () 
   assert.ok(got.includes('settings.updated') && got.includes('sonoro.created'), got.join(','));
 
   await assert.rejects(new StickerBotClient({ baseUrl: ctx.base, token: 'x'.repeat(40) }).status(), (e) => e.status === 401);
+});
+
+test('canal: se configura por ajustes y se publica con to="canal"', async () => {
+  const bad = await ctx.call('PATCH', '/api/settings', { channel: 'no es un canal' });
+  assert.equal(bad.status, 400);
+  assert.equal((await ctx.call('POST', '/api/send/sticker', { to: 'canal', media: b64(fx.files['photo.jpg']) })).status, 422, 'sin canal configurado');
+
+  assert.equal((await ctx.call('PATCH', '/api/settings', { channel: CHANNEL })).status, 200);
+  assert.deepEqual((await ctx.call('GET', '/api/pending')).body, { pending: [] });
+  const info = await ctx.call('GET', '/api/channel');
+  assert.equal(info.status, 200);
+  assert.deepEqual([info.body.channel.name, info.body.channel.canPost], ['Mi canal', true]);
+
+  const s = await ctx.call('POST', '/api/send/sticker', { to: 'canal', media: b64(fx.files['photo.jpg']) });
+  assert.equal(s.status, 200);
+  assert.equal(s.body.sentTo, CHANNEL);
+  assert.equal(ctx.sock.out().at(-1).jid, CHANNEL);
+
+  const created = await ctx.call('POST', '/api/sonoros', { media: b64(fx.files['clip.mp4']) });
+  const before = ctx.sock.out().length;
+  await ctx.call('POST', '/api/send/sonoro', { to: CHANNEL, id: created.body.sonoro.id, audio: false });
+  const sent = ctx.sock.out().slice(before);
+  assert.equal(sent.length, 1, 'audio:false → solo el sticker');
+  assert.ok(sent[0].content.sticker);
+
+  ctx.sock.channelRole = 'SUBSCRIBER';
+  ctx.bot.channelCache = null;
+  const denied = await ctx.call('POST', '/api/send/sticker', { to: 'canal', media: b64(fx.files['photo.jpg']) });
+  assert.equal(denied.status, 422);
+  assert.match(denied.body.error, /no es administrador/);
 });

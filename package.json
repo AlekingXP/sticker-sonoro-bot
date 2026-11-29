@@ -13,7 +13,8 @@
     "test": "node --test --test-concurrency=1 test/*.test.js",
     "check": "node src/check.js",
     "audit": "npm audit --omit=dev && npm audit signatures",
-    "token": "node src/tools/token.js"
+    "token": "node src/tools/token.js",
+    "capturas": "node src/tools/capturas.js"
   },
   "engines": {
     "node": ">=20.12.0"

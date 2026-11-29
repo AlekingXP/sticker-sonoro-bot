@@ -53,7 +53,15 @@ class FakeSock {
     this.sent.push({ jid, content, opts, wa });
     return wa;
   }
-  async sendPresenceUpdate() {}
+  async sendPresenceUpdate(type, jid) {
+    this.presence = [...(this.presence || []), jid];
+  }
+  async newsletterMetadata(type, key) {
+    this.channelLookups = (this.channelLookups || 0) + 1;
+    const ch = (this.channels || []).find((c) => (type === 'jid' ? c.id === key : c.invite === key));
+    if (!ch) throw new Error('not found');
+    return { id: ch.id, thread_metadata: { name: { text: ch.name }, subscribers_count: '12' }, viewer_metadata: { role: ch.role } };
+  }
   async groupMetadata(jid) {
     return this.groups[jid];
   }
@@ -122,7 +130,7 @@ beforeEach(async () => {
 test('.menu responde con la ayuda', async () => {
   await bot.handle(incoming({ text: '.menu' }));
   const [reply] = sock.out();
-  assert.match(reply.content.text, /Stickers sonoros/);
+  assert.match(reply.content.text, /Stickers con sonido/);
   assert.match(reply.content.text, /\.sa/);
 });
 
@@ -280,7 +288,7 @@ test('auto-sticker en privado, pero no en grupos', async () => {
 
 test('modo privado: solo responde a dueños (reconocidos por número aunque lleguen con LID)', async () => {
   await rm(dataDir, { recursive: true, force: true });
-  await freshBot({ PUBLIC_MODE: 'false' });
+  await freshBot({ PUBLIC_MODE: 'false', PUBLIC_GROUPS: 'false' });
   await bot.handle(incoming({ user: BETO, text: '.ping' }));
   assert.equal(sock.out().length, 0);
   await bot.handle(incoming({ user: OWNER, text: '.ping' }));
@@ -330,4 +338,201 @@ test('errores inesperados no tumban el bot y avisan al usuario', async () => {
   };
   await bot.handle(incoming({ text: '.s', media: image(fx.files['photo.jpg']) }));
   assert.match(sock.out().at(-1).content.text, /Algo salió mal/);
+});
+
+// ---- canal de WhatsApp ----
+const CHANNEL = '120363999999999999@newsletter';
+const INVITE = 'https://whatsapp.com/channel/0029VaAbCdEfGhIjKlMnOp12';
+const DM = '5219990000000@s.whatsapp.net';
+
+function withChannel(role = 'ADMIN') {
+  sock.channels = [{ id: CHANNEL, invite: '0029VaAbCdEfGhIjKlMnOp12', name: 'Memes de Ale', role }];
+}
+
+test('.canal: sin canal lo explica; con el enlace lo guarda y lo dice', async () => {
+  withChannel();
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.canal' }));
+  assert.match(sock.out()[0].content.text, /No hay canal configurado/);
+  const mark = sock.sent.length;
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: `.canal ${INVITE}` }));
+  assert.match(sock.out(mark)[0].content.text, /Canal guardado: \*Memes de Ale\*/);
+  assert.equal(bot.config.channel, INVITE);
+  assert.equal(store.data.settings.channel, INVITE, 'se guarda como ajuste');
+});
+
+test('.canal con un enlace que no existe no cambia el canal', async () => {
+  withChannel();
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.canal https://whatsapp.com/channel/0029NoExisteEsteCanal999' }));
+  assert.match(sock.out()[0].content.text, /No encontré ese canal/);
+  assert.equal(bot.config.channel, '');
+});
+
+test('.canal sobre una foto: hace el sticker y lo publica en el canal', async () => {
+  withChannel();
+  bot.setChannel(INVITE);
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.canal', quoted: image(fx.files['photo.jpg']) }));
+  const [st, done] = sock.out();
+  assert.equal(st.jid, CHANNEL);
+  assert.ok(st.content.sticker);
+  assert.equal(getWebpInfo(st.content.sticker).width, 512);
+  assert.equal(st.opts.quoted, undefined, 'en un canal no se cita');
+  assert.equal(done.jid, DM);
+  assert.match(done.content.text, /Publiqué el sticker en \*Memes de Ale\*/);
+});
+
+test('.canal sobre un sticker sonoro publica el sticker y su audio; con «mudo» solo el sticker', async () => {
+  withChannel();
+  bot.setChannel(CHANNEL);
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.sa risa', quoted: video(fx.files['clip.mp4']) }));
+  const webp = sock.out().find((x) => x.content.sticker).content.sticker;
+
+  let mark = sock.sent.length;
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.canal', quoted: sticker(webp) }));
+  const [st, audio, done] = sock.out(mark);
+  assert.equal(st.jid, CHANNEL);
+  assert.deepEqual(st.content.sticker, webp, 'el mismo sticker: sigue sonando al reenviarlo');
+  assert.equal(audio.jid, CHANNEL);
+  assert.equal(audio.content.ptt, true);
+  assert.equal(audio.opts.quoted, undefined);
+  assert.ok(!(sock.presence || []).includes(CHANNEL), 'sin «grabando…» en el canal');
+  assert.match(done.content.text, /sticker sonoro/);
+
+  mark = sock.sent.length;
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.canal mudo', quoted: sticker(webp) }));
+  const out = sock.out(mark);
+  assert.equal(out.filter((x) => x.jid === CHANNEL).length, 1);
+  assert.ok(out[0].content.sticker);
+
+  mark = sock.sent.length;
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.canal RISA' }));
+  const byName = sock.out(mark).filter((x) => x.jid === CHANNEL);
+  assert.equal(byName.length, 2, 'por nombre: sticker + audio');
+});
+
+test('.canal: si el bot no es administrador lo explica y no publica', async () => {
+  withChannel('SUBSCRIBER');
+  bot.setChannel(CHANNEL);
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.canal', quoted: image(fx.files['photo.jpg']) }));
+  const out = sock.out();
+  assert.equal(out.filter((x) => x.jid === CHANNEL).length, 0);
+  assert.match(out.at(-1).content.text, /no es administrador/);
+});
+
+test('.canal es solo del dueño', async () => {
+  withChannel();
+  bot.setChannel(CHANNEL);
+  await bot.handle(incoming({ text: '.canal', quoted: image(fx.files['photo.jpg']) }));
+  const out = sock.out();
+  assert.equal(out.filter((x) => x.jid === CHANNEL).length, 0);
+  assert.match(out[0].content.text, /Solo el dueño/);
+});
+
+test('el canal se consulta una vez y se recuerda un rato', async () => {
+  withChannel();
+  bot.setChannel(CHANNEL);
+  await bot.channelInfo();
+  await bot.channelInfo();
+  assert.equal(sock.channelLookups, 1);
+  bot.setChannel(INVITE);
+  await bot.channelInfo();
+  assert.equal(sock.channelLookups, 2, 'al cambiar el canal se vuelve a preguntar');
+});
+
+test('número compartido: ignora lo que manda la otra sesión de la misma cuenta (fromMe)', async () => {
+  await rm(dataDir, { recursive: true, force: true });
+  await freshBot({ SHARED_NUMBER: 'true' });
+  const DMx = '5219990000000@s.whatsapp.net';
+  await bot.handle(incoming({ chat: DMx, user: OWNER, text: '.s', fromMe: true, media: image(fx.files['photo.jpg']) }));
+  assert.equal(sock.out().length, 0, 'un «.s» escrito desde la otra sesión no se toma como orden');
+  await bot.handle(incoming({ chat: DMx, user: OWNER, text: '.ping' }));
+  assert.match(sock.out()[0].content.text, /Pong/, 'lo que manda el dueño sí');
+  const mark = sock.sent.length;
+  await bot.handle(incoming({ chat: DMx, user: OWNER, media: image(fx.files['photo.jpg']) }));
+  await bot.handle(incoming({ chat: DMx, user: OWNER, text: 'hola, ¿cómo estás?' }));
+  assert.equal(sock.out(mark).length, 0, 'sin comando no contesta: eso es para Alex');
+});
+
+test('la lista de pendientes dice qué chat espera la otra parte del sonoro', async () => {
+  await bot.handle(incoming({ text: '.sa', quoted: image(fx.files['photo.jpg']) }));
+  const [p] = bot.pendingList();
+  assert.equal(p.chat, GROUP);
+  assert.equal(p.waitingFor, 'audio');
+  await bot.handle(incoming({ text: '.cancelar' }));
+  assert.deepEqual(bot.pendingList(), []);
+});
+
+test('.sa manda el sticker con sonido de WhatsApp en un solo mensaje; si falla, sticker + nota de voz', async () => {
+  const relayed = [];
+  sock.waUploadToServer = async (f, { mediaType }) => ({ mediaUrl: `https://mmg.whatsapp.net/v/${mediaType}`, directPath: `/v/t62.7114-24/1_${mediaType}abcdefghijk.enc` });
+  sock.relayMessage = async (jid, message) => relayed.push({ jid, message });
+  await bot.handle(incoming({ text: '.sa risa', quoted: video(fx.files['clip.mp4']) }));
+  assert.equal(relayed.length, 1, 'un solo mensaje con sticker y audio');
+  assert.equal(relayed[0].jid, GROUP);
+  const out = sock.out();
+  assert.ok(!out.some((x) => x.content.audio || x.content.sticker), 'sin sticker ni nota de voz sueltos');
+  assert.match(out.at(-1).content.text, /Sticker con sonido listo/);
+  assert.equal(store.listSounds().length, 1, 'queda guardado para .sonidos y .canal');
+
+  // .sonidos 1 también lo manda nativo
+  await bot.handle(incoming({ text: '.sonidos 1' }));
+  assert.equal(relayed.length, 2);
+
+  // Si el nativo falla, va el clásico.
+  sock.relayMessage = async () => {
+    throw new Error('rechazado');
+  };
+  const mark = sock.sent.length;
+  await bot.handle(incoming({ text: '.sa otro', quoted: video(fx.files['clip.mp4']) }));
+  const back = sock.out(mark);
+  assert.ok(back.some((x) => x.content.sticker) && back.some((x) => x.content.audio), 'sticker + nota de voz');
+  assert.match(back.at(-1).content.text, /Sticker sonoro listo/);
+});
+
+
+// ---- grupos por link ----
+test('el dueño manda un link de grupo por privado y el bot entra y saluda', async () => {
+  const NEW = '120363777777777777@g.us';
+  sock.groupGetInviteInfo = async (code) => ({ id: NEW, subject: 'Los del barrio', code });
+  sock.groupAcceptInvite = async (code) => {
+    sock.joined = code;
+    return NEW;
+  };
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: 'métete aquí https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv' }));
+  assert.equal(sock.joined, 'AbCdEfGhIjKlMnOpQrStUv');
+  const out = sock.out();
+  const hello = out.find((x) => x.jid === NEW);
+  assert.match(hello.content.text, /Hago stickers para todos/);
+  assert.match(out.find((x) => x.jid === DM).content.text, /Entré al grupo \*Los del barrio\*/);
+});
+
+test('un link de grupo de otra persona no hace entrar al bot; los errores se explican', async () => {
+  let tries = 0;
+  sock.groupGetInviteInfo = async () => ({ subject: 'X' });
+  sock.groupAcceptInvite = async () => {
+    tries++;
+    return 'x@g.us';
+  };
+  await bot.handle(incoming({ chat: '5212222222222@s.whatsapp.net', user: BETO, text: 'https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv' }));
+  assert.equal(tries, 0);
+  sock.groupGetInviteInfo = async () => {
+    throw Object.assign(new Error('gone'), { output: { statusCode: 410 } });
+  };
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.unirse https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv' }));
+  assert.match(sock.out().at(-1).content.text, /ya no sirve/);
+  await bot.handle(incoming({ chat: DM, user: OWNER, text: '.unirse hola' }));
+  assert.match(sock.out().at(-1).content.text, /no es un link de grupo/);
+});
+
+test('en grupos cualquiera usa los comandos aunque el bot no sea público; en privado no', async () => {
+  await rm(dataDir, { recursive: true, force: true });
+  await freshBot({ PUBLIC_MODE: 'false' });
+  await bot.handle(incoming({ user: BETO, text: '.s', media: image(fx.files['photo.jpg']) }));
+  assert.ok(sock.out().some((x) => x.content.sticker), 'en el grupo sí');
+  const mark = sock.sent.length;
+  await bot.handle(incoming({ chat: '5212222222222@s.whatsapp.net', user: BETO, text: '.s', media: image(fx.files['photo.jpg']) }));
+  assert.equal(sock.out(mark).length, 0, 'por privado no');
+  await rm(dataDir, { recursive: true, force: true });
+  await freshBot({ PUBLIC_MODE: 'false', PUBLIC_GROUPS: 'false' });
+  await bot.handle(incoming({ user: BETO, text: '.s', media: image(fx.files['photo.jpg']) }));
+  assert.equal(sock.out().length, 0, 'con PUBLIC_GROUPS=false tampoco en grupos');
 });

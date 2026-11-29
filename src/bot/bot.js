@@ -5,7 +5,11 @@
  * No depende de la conexión: recibe el socket con `attach(sock)`, así sobrevive a las
  * reconexiones y se puede probar con un socket falso.
  */
-import { isJidBroadcast, isJidNewsletter, jidNormalizedUser } from '@whiskeysockets/baileys';
+import { isJidBroadcast, isJidNewsletter, jidNormalizedUser, prepareWAMessageMedia, generateMessageIDV2, getMediaKeys, proto } from '@whiskeysockets/baileys';
+import { readFile } from 'node:fs/promises';
+import { streamingSidecar } from '../lib/sidecar.js';
+import { RECIPE, audioBytesFor, installRawEncode, soundStickerFromParts, splitSoundSticker, stickerBytesFor } from '../lib/soundsticker.js';
+import { parseFields, serializeFields } from '../lib/protowire.js';
 import * as mediaLib from '../lib/media.js';
 import { UserError } from '../lib/errors.js';
 import { createLimiter, LruMap, Cooldown, fold, sha256b64 } from '../lib/util.js';
@@ -14,6 +18,12 @@ import { EventBus } from '../lib/events.js';
 import { isAnimatedWebp } from '../lib/webp.js';
 import { shaToHex } from '../lib/store.js';
 import { buildCommands } from './commands.js';
+import { parseChannelRef, describeChannel } from '../lib/channel.js';
+import { Capture } from '../lib/capture.js';
+import { parseInviteCode } from '../lib/invite.js';
+import path from 'node:path';
+
+const CHANNEL_CACHE_MS = 10 * 60 * 1000;
 
 const IGNORED_TYPES = new Set([
   'protocolMessage',
@@ -36,6 +46,10 @@ export class Bot {
     this.sentIds = new LruMap(3000); // ids enviados por el bot (para ignorar su propio eco)
     this.sentCache = new LruMap(500); // contenido enviado, para reintentos de descifrado
     this.groupCache = new LruMap(300);
+    this.channelCache = null; // { ref, at, info }
+    this.capture = new Capture({ dir: config.dataDir ? path.join(config.dataDir, 'capturas') : null, logger });
+    this.capture.onItem = () => this.#scheduleCaptureReport();
+    this.captureTimer = null;
     this.pending = new Map();
     this.cooldowns = new Cooldown();
     this.startedAt = Date.now();
@@ -69,6 +83,7 @@ export class Bot {
 
   async handle(msg) {
     try {
+      if (this.capture.active) this.#noteCaptureArrival(msg);
       await this.#route(msg);
     } catch (err) {
       this.log.error('Error manejando mensaje:', err?.stack || err);
@@ -80,6 +95,7 @@ export class Bot {
     const jid = msg.key.remoteJid;
     if (jid === 'status@broadcast' || isJidBroadcast(jid) || isJidNewsletter(jid)) return;
     if (msg.key.id && this.sentIds.has(msg.key.id)) return; // eco de algo que envió el bot
+    if (this.config.sharedNumber && msg.key.fromMe) return; // lo mandó el otro asistente que usa este número
 
     if (this.config.enabled === false) return; // bot en pausa (desde el panel)
     const m = parseMessage(msg, this.meJid);
@@ -97,15 +113,27 @@ export class Bot {
     // 3) Sticker con sonido vinculado → reproducir
     if (m.media?.kind === 'sticker') return this.#autoPlay(m);
 
+    // 3b) El dueño manda por privado un link de grupo → el bot entra solo
+    if (!m.isGroup && this.isOwner(m) && parseInviteCode(m.text)) {
+      try {
+        const g = await this.joinGroup(m.text);
+        return this.reply(m, `✅ Entré al grupo *${g.subject || 'sin nombre'}*. Ahí cualquiera puede usar mis comandos (*.s*, *.sa*…).`);
+      } catch (err) {
+        return this.fail(m, err);
+      }
+    }
+
     // 4) En privado, foto/GIF/vídeo sin comando → sticker automático
-    if (!m.isGroup && !m.fromMe && this.config.autoStickerPrivate && ['image', 'gif', 'video'].includes(m.media?.kind)) {
+    // Con número compartido (Alex), solo contesta a sus comandos: una foto suelta es para Alex, no para el bot.
+    if (!m.isGroup && !m.fromMe && !this.config.sharedNumber && this.config.autoStickerPrivate && ['image', 'gif', 'video'].includes(m.media?.kind)) {
       return this.#runCommand(this.commandIndex.get('s'), m, { name: 's', args: [], argText: '', auto: true });
     }
   }
 
   async #runCommand(def, m, cmd) {
     const owner = this.isOwner(m);
-    if (!this.config.publicMode && !owner) return;
+    // En grupos cualquiera puede usar los comandos (PUBLIC_GROUPS); en privado, solo el dueño si PUBLIC_MODE=false.
+    if (!this.config.publicMode && !owner && !(m.isGroup && this.config.publicGroups)) return;
     if (def.ownerOnly && !owner) return this.reply(m, '🔒 Solo el dueño del bot puede usar ese comando.');
     if (def.heavy && !owner && !this.cooldowns.take(`user:${m.sender}`, this.config.userCooldownSec)) {
       return this.react(m, '🐢');
@@ -183,7 +211,7 @@ export class Bot {
 
   /** Envía una nota de voz (OGG/Opus con forma de onda) a cualquier chat. */
   async sendVoiceTo(jid, voice, options = {}) {
-    await this.safe(() => this.sock.sendPresenceUpdate?.('recording', jid));
+    if (!isJidNewsletter(jid)) await this.safe(() => this.sock.sendPresenceUpdate?.('recording', jid));
     return this.send(
       jid,
       { audio: voice.ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: voice.seconds, waveform: voice.waveform },
@@ -191,15 +219,325 @@ export class Bot {
     );
   }
 
-  /** Envía un sticker sonoro guardado (sticker + su nota de voz citándolo) a un chat. */
+  /**
+   * Sube el sticker y el audio de un sticker con sonido y devuelve sus bytes ya armados
+   * ({ stickerBytes, audioBytes, stickerMessage }), listos para soundStickerFromParts.
+   */
+  async prepareSoundStickerParts(jid, webp, animated, voice) {
+    if (!this.sock?.relayMessage || !this.sock?.waUploadToServer) throw new Error('El bot no está conectado');
+    const opts = { upload: this.sock.waUploadToServer, jid, mediaUploadTimeoutMs: 60_000 };
+    const { stickerMessage } = await prepareWAMessageMedia(
+      { sticker: webp, isAnimated: !!animated, width: 512, height: 512, mimetype: 'image/webp' },
+      opts
+    );
+    stickerMessage.stickerSentTs = Date.now();
+    // Se guarda el archivo cifrado del audio al subirlo: hace falta para su firma de streaming.
+    let audioEnc = null;
+    const { audioMessage } = await prepareWAMessageMedia(
+      { audio: voice.ogg, mimetype: 'audio/ogg; codecs=opus', seconds: voice.seconds },
+      {
+        ...opts,
+        upload: async (encFilePath, info) => {
+          audioEnc = await readFile(encFilePath).catch(() => null);
+          return this.sock.waUploadToServer(encFilePath, info);
+        }
+      }
+    );
+    if (!audioEnc || !audioMessage.mediaKey) throw new Error('No pude preparar el audio del sticker con sonido');
+    audioMessage.streamingSidecar = streamingSidecar(audioEnc, await getMediaKeys(audioMessage.mediaKey, RECIPE.audioType), RECIPE.sidecar);
+    return {
+      stickerBytes: stickerBytesFor(proto, stickerMessage),
+      audioBytes: audioBytesFor(proto, audioMessage, audioMessage.mediaKey), // RECIPE.link: la clave del mismo audio
+      stickerMessage
+    };
+  }
+
+  /** Manda un sticker con sonido ya armado y guarda una copia de lo enviado en data/capturas (para comparar). */
+  async relaySoundSticker(jid, message, tag = 'enviado') {
+    installRawEncode(proto);
+    const id = generateMessageIDV2(this.sock.user?.id);
+    await this.sock.relayMessage(jid, message, { messageId: id });
+    this.sentIds.set(id, true);
+    this.sentCache.set(id, message); // por si alguien pide reintento
+    if (this.capture.dir) {
+      const { mkdir, writeFile } = await import('node:fs/promises');
+      await mkdir(this.capture.dir, { recursive: true, mode: 0o700 }).catch(() => {});
+      await writeFile(path.join(this.capture.dir, `${Date.now()}-${tag}.bin`), Buffer.from(proto.Message.encode(message).finish()), { mode: 0o600 }).catch(() => {});
+    }
+    return { key: { remoteJid: jid, fromMe: true, id }, message };
+  }
+
+  /**
+   * Sticker con sonido de verdad (formato nuevo de WhatsApp): un solo mensaje con el ícono de la bocina.
+   * Sube el sticker y el audio y los manda juntos (lib/soundsticker.js).
+   */
+  async sendSoundStickerTo(jid, webp, animated, voice) {
+    const parts = await this.prepareSoundStickerParts(jid, webp, animated, voice);
+    return this.relaySoundSticker(jid, soundStickerFromParts(parts.stickerBytes, parts.audioBytes, parts.stickerMessage));
+  }
+
+  /** El último sticker con sonido real capturado con .captura, en partes. null si no hay. */
+  async capturedSoundSticker() {
+    const { readdir } = await import('node:fs/promises');
+    const dir = this.capture.dir;
+    const files = (await readdir(dir).catch(() => [])).filter((f) => f.endsWith('.bin') && /campos/.test(f)).sort().reverse();
+    for (const f of files) {
+      const parts = splitSoundSticker(proto, await readFile(path.join(dir, f)), parseFields, serializeFields);
+      if (parts?.audioBytes) return parts;
+    }
+    return null;
+  }
+
+  /**
+   * Pruebas con el sticker con sonido real capturado:
+   *  - 'igual': tal cual (si este suena, el envío funciona);
+   *  - 'audio': el sticker real con NUESTRO audio (el de `sha`);
+   *  - 'sticker': NUESTRO sticker (el de `sha`) con el audio real.
+   * El que suene dice qué parte del nuestro está mal.
+   */
+  async replayCapturedSoundSticker(jid, { mode = 'igual', sha = null } = {}) {
+    const real = await this.capturedSoundSticker();
+    if (!real) return false;
+    let { stickerBytes, audioBytes, stickerMessage } = real;
+    if (mode !== 'igual') {
+      const entry = sha ? this.store.sound(sha) : this.store.listSounds()[0];
+      if (!entry) throw new UserError('No tengo ningún sticker sonoro tuyo para mezclar. Crea uno con .sa.');
+      const webp = await this.store.readSticker(entry);
+      if (!webp) throw new UserError('Ese sonoro no tiene guardada la copia del sticker.');
+      const ours = await this.prepareSoundStickerParts(jid, webp, isAnimatedWebp(webp), await this.store.readSoundAudio(entry));
+      if (mode === 'audio') audioBytes = ours.audioBytes;
+      else ({ stickerBytes, stickerMessage } = ours);
+    }
+    await this.relaySoundSticker(jid, soundStickerFromParts(stickerBytes, audioBytes, stickerMessage), `prueba-${mode}`);
+    return true;
+  }
+
+  /**
+   * ¿Nuestra receta de la firma de streaming da la misma que la del sticker real capturado? Baja su audio cifrado
+   * y prueba las variantes. Devuelve el nombre de la que coincide, '' si ninguna, o null si no se pudo revisar.
+   */
+  async checkSidecarRecipe() {
+    const { SIDECAR_VARIANTS } = await import('../lib/sidecar.js');
+    const real = await this.capturedSoundSticker();
+    if (!real?.audioBytes) return null;
+    const audio = proto.Message.AudioMessage.decode(real.audioBytes);
+    if (!audio.streamingSidecar?.length || !audio.url) return null;
+    try {
+      const res = await fetch(audio.url, { headers: { Origin: 'https://web.whatsapp.com' } });
+      if (!res.ok) return null;
+      const enc = Buffer.from(await res.arrayBuffer());
+      const keys = await getMediaKeys(audio.mediaKey, 'audio');
+      for (const v of Object.keys(SIDECAR_VARIANTS)) {
+        if (streamingSidecar(enc, keys, v).equals(Buffer.from(audio.streamingSidecar))) return v;
+      }
+      return '';
+    } catch {
+      return null;
+    }
+  }
+
+  /** ¿Se manda como sticker con sonido de WhatsApp? Siempre, salvo en canales (ahí la media no va cifrada). */
+  wantsNative(jid) {
+    return !isJidNewsletter(jid);
+  }
+
+  /**
+   * Intenta mandar el sticker con sonido nativo. Devuelve el envío, o null si falló (y lo deja en el registro):
+   * quien llama manda entonces el clásico (sticker + nota de voz).
+   */
+  async trySoundSticker(jid, webp, animated, voice) {
+    try {
+      return await this.sendSoundStickerTo(jid, webp, animated ?? isAnimatedWebp(webp), voice);
+    } catch (err) {
+      this.log.warn('No pude mandar el sticker con sonido nativo; mando sticker + nota de voz:', err?.message || err);
+      return null;
+    }
+  }
+
+  /**
+   * Envía un sticker sonoro guardado: como sticker con sonido de WhatsApp (un solo mensaje) o, si no se puede,
+   * sticker + su nota de voz citándolo.
+   */
   async sendSonoro(jid, sha, options = {}) {
     const entry = this.store.sound(sha);
     if (!entry) throw new UserError('Ese sticker sonoro no existe.');
     const webp = await this.store.readSticker(entry);
-    let quoted = options.quoted;
-    if (webp) quoted = (await this.sendStickerTo(jid, webp, isAnimatedWebp(webp), { ...options })) || quoted;
-    await this.sendVoiceTo(jid, await this.store.readSoundAudio(entry), { ...options, ...(quoted ? { quoted } : {}) });
+    if (webp && options.withAudio !== false && this.wantsNative(jid)) {
+      const sent = await this.trySoundSticker(jid, webp, null, await this.store.readSoundAudio(entry));
+      if (sent) return entry;
+    }
+    // En un canal no se puede citar: van el sticker y después su nota de voz.
+    const channel = isJidNewsletter(jid);
+    const { withAudio = true, ...opts } = options;
+    let quoted = channel ? null : opts.quoted;
+    if (webp) {
+      const sent = await this.sendStickerTo(jid, webp, isAnimatedWebp(webp), { ...opts });
+      if (!channel) quoted = sent || quoted;
+    } else if (!withAudio) {
+      throw new UserError('Ese sonoro no tiene guardada la copia del sticker.');
+    }
+    if (withAudio) await this.sendVoiceTo(jid, await this.store.readSoundAudio(entry), { ...opts, ...(quoted ? { quoted } : { quoted: undefined }) });
     return entry;
+  }
+
+  /* ================================================================ */
+  /* Grupos por link                                                  */
+  /* ================================================================ */
+
+  /**
+   * Entra a un grupo con su link de invitación (https://chat.whatsapp.com/…). Devuelve { jid, subject }.
+   * Si el grupo pide aprobación, queda la solicitud y se avisa.
+   */
+  async joinGroup(textOrLink) {
+    const code = parseInviteCode(textOrLink);
+    if (!code) throw new UserError('Eso no es un link de grupo de WhatsApp (https://chat.whatsapp.com/…).');
+    if (!this.sock?.groupAcceptInvite) throw new UserError('El bot no está conectado a WhatsApp.');
+    let subject = '';
+    try {
+      subject = (await this.sock.groupGetInviteInfo?.(code))?.subject || '';
+    } catch (err) {
+      throw new UserError(this.#inviteError(err, 'No pude leer ese link'));
+    }
+    let jid;
+    try {
+      jid = await this.sock.groupAcceptInvite(code);
+    } catch (err) {
+      throw new UserError(this.#inviteError(err, 'No pude entrar al grupo'));
+    }
+    if (!jid) throw new UserError(`Mandé la solicitud para entrar${subject ? ` a *${subject}*` : ''}: el grupo pide que un admin la apruebe.`);
+    this.invalidateGroup(jid);
+    this.events.publish('group.joined', { jid, subject });
+    if (this.config.groupGreeting) {
+      const p = this.prefix;
+      await this.safe(() =>
+        this.send(jid, {
+          text: [
+            `👋 ¡Hola! Soy *${this.config.botName}*. Hago stickers para todos:`,
+            `• Manda una foto, GIF o video con *${p}s* → sticker`,
+            `• Manda un video con sonido con *${p}sa* → sticker con sonido 🔈`,
+            `• *${p}menu* para ver todo`
+          ].join('\n')
+        })
+      );
+    }
+    return { jid, subject };
+  }
+
+  #inviteError(err, prefix) {
+    const status = err?.output?.statusCode ?? err?.data ?? err?.status;
+    const text = String(err?.message || '').toLowerCase();
+    if (status === 409 || text.includes('conflict')) return 'Ya estoy en ese grupo.';
+    if ([404, 406, 410].includes(status) || /gone|not-acceptable|item-not-found|revoked/.test(text)) {
+      return `${prefix}: el link ya no sirve (caducó o lo cambiaron). Pide uno nuevo.`;
+    }
+    if ([401, 403].includes(status) || /not-authorized|forbidden/.test(text)) {
+      return `${prefix}: no me dejan entrar (quizá me sacaron antes o el grupo está lleno).`;
+    }
+    return `${prefix}. Inténtalo con un link nuevo.`;
+  }
+
+  /* ================================================================ */
+  /* Captura (.captura): cómo viene un formato nuevo de WhatsApp      */
+  /* ================================================================ */
+
+  /** Con .captura encendida: qué le llegó al bot en ese chat, aunque no traiga nada que se pueda capturar. */
+  #noteCaptureArrival(msg) {
+    if (msg?.key?.remoteJid !== this.capture.chat || (msg.key.id && this.sentIds.has(msg.key.id))) return;
+    const types = Object.keys(msg.message || {}).filter((k) => k !== 'messageContextInfo');
+    if (types.some((t) => t === 'conversation' || t === 'extendedTextMessage')) return; // los comandos y textos no
+    const stub = msg.messageStubType ? ` · llegó vacío (stub ${msg.messageStubType}${msg.messageStubParameters?.length ? `: ${msg.messageStubParameters.join(', ')}` : ''})` : '';
+    this.captureArrivals = [...(this.captureArrivals || []), `${types.join(', ') || 'sin contenido'}${stub}`].slice(-5);
+    this.#scheduleCaptureReport();
+  }
+
+  #scheduleCaptureReport() {
+    clearTimeout(this.captureTimer);
+    // Un sticker con sonido puede llegar en varias partes: se espera un momento y se reportan juntas.
+    this.captureTimer = setTimeout(() => this.safe(() => this.reportCapture()), 4000);
+    this.captureTimer.unref?.();
+  }
+
+  async reportCapture() {
+    const items = this.capture.take();
+    const chat = this.capture.chat;
+    const arrivals = this.captureArrivals || [];
+    this.captureArrivals = [];
+    if (!chat || (!items.length && !arrivals.length)) return;
+    this.captureReported = true;
+    if (!items.length) {
+      await this.send(chat, { text: `📡 Me llegó: ${arrivals.join(' | ')}\nPero no traía nada nuevo que capturar. Mándale captura de esto a quien programa el bot.` });
+      return;
+    }
+    await this.send(chat, { text: `📡 Capturé ${items.length} mensaje(s). Mándale captura de esto a quien programa el bot (no lleva datos privados):` });
+    for (const [i, it] of items.entries()) {
+      await this.send(chat, { text: `*${i + 1}.* ${it.kinds.join(', ')} · ${it.size} bytes\n\`\`\`\n${it.tree.slice(0, 3500)}\n\`\`\`` });
+    }
+  }
+
+  /* ================================================================ */
+  /* Canal de WhatsApp                                                */
+  /* ================================================================ */
+
+  /**
+   * El canal configurado (CHANNEL o el ajuste `channel`): { id, name, role, canPost, subscribers }.
+   * Se pregunta a WhatsApp y se guarda 10 minutos. Lanza UserError si no hay canal o no existe.
+   */
+  async channelInfo({ fresh = false } = {}) {
+    const raw = this.config.channel || '';
+    const ref = parseChannelRef(raw);
+    if (!ref) {
+      throw new UserError(`No hay canal configurado. Pon el enlace del canal con *${this.prefix}canal https://whatsapp.com/channel/…* (o CHANNEL en .env).`);
+    }
+    const c = this.channelCache;
+    if (!fresh && c && c.ref === raw && Date.now() - c.at < CHANNEL_CACHE_MS) return c.info;
+    if (!this.sock?.newsletterMetadata) throw new UserError('El bot no está conectado a WhatsApp.');
+    let meta;
+    try {
+      meta = await this.sock.newsletterMetadata(ref.type, ref.key);
+    } catch (err) {
+      this.log.warn('No pude leer el canal:', err?.message || err);
+      throw new UserError('No encontré ese canal en WhatsApp. Revisa el enlace.');
+    }
+    const info = describeChannel(meta);
+    if (!info) throw new UserError('No encontré ese canal en WhatsApp. Revisa el enlace.');
+    this.channelCache = { ref: raw, at: Date.now(), info };
+    return info;
+  }
+
+  /** El canal, solo si el número del bot es administrador (si no, explica qué hacer). */
+  async postableChannel() {
+    let info = await this.channelInfo();
+    if (!info.canPost) info = await this.channelInfo({ fresh: true }); // quizá lo acaban de hacer admin
+    if (!info.canPost) {
+      throw new UserError(
+        `El número del bot no es administrador del canal «${info.name || info.id}». En tu teléfono: abre el canal › Info del canal › Invitar administradores › elige el número del bot. Acepta la invitación en el teléfono donde está el WhatsApp del bot y vuelve a intentarlo.`
+      );
+    }
+    return info;
+  }
+
+  /** Publica un sticker en el canal. */
+  async postStickerToChannel(webp, animated) {
+    const ch = await this.postableChannel();
+    const sent = await this.sendStickerTo(ch.id, webp, animated);
+    this.events.publish('channel.posted', { channel: ch.id, kind: 'sticker' });
+    return { channel: ch, sent };
+  }
+
+  /** Publica un sticker sonoro en el canal: el sticker y su nota de voz (o solo el sticker). */
+  async postSonoroToChannel(sha, { withAudio = true } = {}) {
+    const ch = await this.postableChannel();
+    const entry = await this.sendSonoro(ch.id, sha, { withAudio });
+    this.events.publish('channel.posted', { channel: ch.id, kind: withAudio ? 'sonoro' : 'sticker', id: shaToHex(sha) });
+    return { channel: ch, entry };
+  }
+
+  /** Cambia el canal (y lo guarda como ajuste). */
+  setChannel(value) {
+    this.config.channel = String(value || '').trim();
+    this.store.data.settings = { ...(this.store.data.settings || {}), channel: this.config.channel };
+    this.store.save();
+    this.channelCache = null;
   }
 
   /* ================================================================ */
@@ -285,6 +623,11 @@ export class Bot {
     return `${m.chat}|${m.sender}`;
   }
 
+  /** Sticker sonoro a medias que espera la otra parte (para que otro asistente en el mismo número no conteste). */
+  pendingList() {
+    return [...this.pending.entries()].map(([key, p]) => ({ chat: key.split('|')[0], since: p.since || null, waitingFor: p.need || null }));
+  }
+
   startPending(m, data) {
     const key = this.pendingKey(m);
     this.clearPending(key);
@@ -294,7 +637,7 @@ export class Bot {
       this.safe(() => this.reply(m, `⌛ Se agotó el tiempo del sticker sonoro. Usa *${this.prefix}sa* de nuevo cuando quieras.`));
     }, this.config.pendingTimeoutSec * 1000);
     timer.unref?.();
-    this.pending.set(key, { ...data, timer });
+    this.pending.set(key, { ...data, since: Date.now(), timer });
   }
 
   clearPending(key) {
@@ -393,24 +736,31 @@ export class Bot {
       ...this.packFor(m)
     });
     const { sha, webp, voice, cut } = made;
-    let quoted = m.msg;
-    if (!made.linked) quoted = (await this.sendSticker(m, webp, made.animated)) || m.msg;
-
     await this.store.saveSound(sha, { ...voice, name, creator: m.sender, creatorAlt: m.senderAlt, chat: m.chat, webp });
-    await this.sendVoice(m, voice, quoted);
+
+    // Primero como sticker con sonido de WhatsApp (sticker y audio en un solo mensaje); si no se puede, el clásico.
+    const stickerWebp = webp || visual.buffer;
+    const native = stickerWebp && this.wantsNative(m.chat) ? await this.trySoundSticker(m.chat, stickerWebp, made.animated, voice) : null;
+    if (!native) {
+      let quoted = m.msg;
+      if (!made.linked) quoted = (await this.sendSticker(m, webp, made.animated)) || m.msg;
+      await this.sendVoice(m, voice, quoted);
+    }
     await this.react(m, '✅');
     this.events.publish('sonoro.created', { ...this.sonoroInfo(sha), source: 'whatsapp', linked: made.linked });
 
     const notes = [];
     if (cut) notes.push(`✂️ El vídeo se recortó a ${cfg.maxStickerSeconds}s (límite de WhatsApp).`);
     if (voice.cut) notes.push(`✂️ El audio se recortó a ${cfg.maxAudioSeconds}s.`);
-    if (!this.autoPlayEnabled(m.chat)) notes.push(`ℹ️ La reproducción automática está apagada aquí (*${this.prefix}autoaudio on*).`);
+    if (!native && !this.autoPlayEnabled(m.chat)) notes.push(`ℹ️ La reproducción automática está apagada aquí (*${this.prefix}autoaudio on*).`);
     await this.reply(
       m,
       [
-        `🔊 *¡Sticker sonoro listo!*${name ? ` — _${name}_` : ''} (${voice.seconds}s)`,
+        `🔊 *¡Sticker ${native ? 'con sonido' : 'sonoro'} listo!*${name ? ` — _${name}_` : ''} (${voice.seconds}s)`,
         linkExisting ? 'Vinculé el audio a ese sticker.' : '',
-        `Guárdalo en ⭐ favoritos: cada vez que alguien lo envíe en un chat donde esté el bot, sonará solo.`,
+        native
+          ? 'Guárdalo en ⭐ favoritos: suena en cualquier chat al tocar la bocina 🔈 (con WhatsApp actualizado).'
+          : `Guárdalo en ⭐ favoritos: cada vez que alguien lo envíe en un chat donde esté el bot, sonará solo.`,
         ...notes
       ]
         .filter(Boolean)

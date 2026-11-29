@@ -75,7 +75,13 @@ export class StickerBotClient {
 
   // ---- enviar ----
   sendText(to, text) { return this.#request('POST', '/api/send/text', { to, text }); }
-  sendSonoro(to, id) { return this.#request('POST', '/api/send/sonoro', { to, id }); }
+  sendSonoro(to, id, { audio = true } = {}) { return this.#request('POST', '/api/send/sonoro', { to, id, audio }); }
+
+  // ---- tu canal de WhatsApp (el bot debe ser administrador) ----
+  channel() { return this.#request('GET', '/api/channel'); }
+  setChannel(link) { return this.updateSettings({ channel: link }); }
+  postSonoroToChannel(id, opts) { return this.sendSonoro('canal', id, opts); }
+  postStickerToChannel(media, opts) { return this.sendSticker('canal', media, opts); }
   async sendSticker(to, media, { mode, pack, author } = {}) {
     return this.#request('POST', '/api/send/sticker', { to, media: await StickerBotClient.toBase64(media), mode, pack, author });
   }

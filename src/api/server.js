@@ -16,6 +16,7 @@ import { hexToSha } from '../lib/store.js';
 import { sha256b64 } from '../lib/util.js';
 import { detectFormat, hasAudioTrack } from '../lib/media.js';
 import { updateSettings, publicSettings } from '../settings.js';
+import { isChannelJid } from '../lib/channel.js';
 
 const VERSION = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 
@@ -146,14 +147,15 @@ export function createApiServer({ bot, state, logger }) {
     if (!sends.hit('global', api.sendPerMin)) throw new HttpError(429, `Límite de ${api.sendPerMin} envíos por minuto (protege tu número de bloqueos)`);
   };
 
-  /** Acepta número con código de país, JID de usuario/LID o JID de grupo. */
+  /** Acepta número con código de país, JID de usuario/LID, JID de grupo, JID de canal o «canal» (el configurado). */
   const resolveJid = async (to) => {
     if (typeof to !== 'string' || !to.trim()) throw new HttpError(400, '"to" es obligatorio');
     const t = to.trim();
-    if (/^[\d-]+@g\.us$/.test(t) || /^\d+@(s\.whatsapp\.net|lid)$/.test(t)) return t;
+    if (/^(canal|channel)$/i.test(t)) return (await bot.postableChannel()).id;
+    if (/^[\d-]+@g\.us$/.test(t) || /^\d+@(s\.whatsapp\.net|lid)$/.test(t) || isChannelJid(t)) return t;
     const digits = t.replace(/[\s+().-]/g, '');
     if (!/^\d{8,15}$/.test(digits)) {
-      throw new HttpError(400, '"to" debe ser un número con código de país (ej. 5215512345678), un grupo (…@g.us) o un JID');
+      throw new HttpError(400, '"to" debe ser un número con código de país (ej. 5215512345678), un grupo (…@g.us), un canal (…@newsletter o "canal") o un JID');
     }
     const [res] = (await bot.sock.onWhatsApp(digits)) || [];
     if (!res?.exists) throw new HttpError(404, 'Ese número no tiene WhatsApp');
@@ -209,6 +211,19 @@ export function createApiServer({ bot, state, logger }) {
       if (r.errors) throw Object.assign(new HttpError(400, 'Ajustes inválidos'), { details: r.errors });
       events.publish('settings.updated', { keys: Object.keys(body) });
       return r;
+    }],
+
+    ['GET', /^\/api\/pending$/, () => ({ pending: bot.pendingList() })],
+
+    ['GET', /^\/api\/channel$/, async () => {
+      requireConnected();
+      return { channel: await bot.channelInfo({ fresh: true }) };
+    }],
+
+    ['POST', /^\/api\/groups\/join$/, async ({ body }) => {
+      requireConnected();
+      if (typeof body.link !== 'string') throw new HttpError(400, '"link" es obligatorio (https://chat.whatsapp.com/…)');
+      return { group: await bot.joinGroup(body.link) };
     }],
 
     ['GET', /^\/api\/groups$/, async () => {
@@ -325,7 +340,7 @@ export function createApiServer({ bot, state, logger }) {
       const sha = sonoroParam(body.id);
       const to = await resolveJid(body.to);
       requireSendQuota();
-      await bot.sendSonoro(to, sha);
+      await bot.sendSonoro(to, sha, { withAudio: body.audio !== false });
       return { sentTo: to, id: body.id };
     }],
 
