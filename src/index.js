@@ -8,7 +8,8 @@ import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
   Browsers,
-  makeCacheableSignalKeyStore
+  makeCacheableSignalKeyStore,
+  proto
 } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import qrcode from 'qrcode-terminal';
@@ -19,6 +20,7 @@ import { Store } from './lib/store.js';
 import { setFfmpegPath, checkFfmpeg } from './lib/ffmpeg.js';
 import { setAnimatedEncoder } from './lib/media.js';
 import { Bot } from './bot/bot.js';
+import { installCapture } from './lib/capture.js';
 import { EventBus } from './lib/events.js';
 import { applyStoredSettings } from './settings.js';
 import { createApiServer } from './api/server.js';
@@ -44,6 +46,7 @@ async function main() {
   const applied = applyStoredSettings(config, store); // ajustes cambiados desde el panel
   const events = new EventBus();
   const bot = new Bot({ config, store, logger: log, events });
+  installCapture(proto, bot.capture); // solo mira mientras el dueño usa .captura
   if (Object.keys(applied).length) log.info(`⚙️  Ajustes del panel aplicados: ${Object.keys(applied).join(', ')}`);
 
   // Estado de la conexión, compartido con la API (el panel puede mostrar el QR o pedir un código).

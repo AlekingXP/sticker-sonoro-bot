@@ -335,6 +335,24 @@ ${tip}`);
     },
 
     {
+      name: 'captura',
+      aliases: ['capturar', 'capture', 'debugsticker'],
+      ownerOnly: true,
+      description: 'Muestra cómo viene por dentro un sticker (para los stickers con sonido nuevos)',
+      run: ({ m, args }) => {
+        if (['off', 'parar', 'stop', 'no'].includes(fold(args[0] || ''))) {
+          bot.capture.stop();
+          return bot.reply(m, '👌 Captura apagada.');
+        }
+        bot.capture.start(m.chat);
+        return bot.reply(
+          m,
+          '📡 Captura encendida 3 minutos. Ahora *reenvíame aquí un sticker con sonido* (de los nuevos de WhatsApp, los del iconito de bocina). Te contesto cómo viene por dentro, sin datos privados.'
+        );
+      }
+    },
+
+    {
       name: 'estado',
       aliases: ['stats', 'info', 'status'],
       description: 'Estadísticas del bot',

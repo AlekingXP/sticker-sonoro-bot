@@ -15,6 +15,8 @@ import { isAnimatedWebp } from '../lib/webp.js';
 import { shaToHex } from '../lib/store.js';
 import { buildCommands } from './commands.js';
 import { parseChannelRef, describeChannel } from '../lib/channel.js';
+import { Capture } from '../lib/capture.js';
+import path from 'node:path';
 
 const CHANNEL_CACHE_MS = 10 * 60 * 1000;
 
@@ -40,6 +42,9 @@ export class Bot {
     this.sentCache = new LruMap(500); // contenido enviado, para reintentos de descifrado
     this.groupCache = new LruMap(300);
     this.channelCache = null; // { ref, at, info }
+    this.capture = new Capture({ dir: config.dataDir ? path.join(config.dataDir, 'capturas') : null, logger });
+    this.capture.onItem = () => this.#scheduleCaptureReport();
+    this.captureTimer = null;
     this.pending = new Map();
     this.cooldowns = new Cooldown();
     this.startedAt = Date.now();
@@ -214,6 +219,27 @@ export class Bot {
     }
     if (withAudio) await this.sendVoiceTo(jid, await this.store.readSoundAudio(entry), { ...opts, ...(quoted ? { quoted } : { quoted: undefined }) });
     return entry;
+  }
+
+  /* ================================================================ */
+  /* Captura (.captura): cómo viene un formato nuevo de WhatsApp      */
+  /* ================================================================ */
+
+  #scheduleCaptureReport() {
+    clearTimeout(this.captureTimer);
+    // Un sticker con sonido puede llegar en varias partes: se espera un momento y se reportan juntas.
+    this.captureTimer = setTimeout(() => this.safe(() => this.reportCapture()), 4000);
+    this.captureTimer.unref?.();
+  }
+
+  async reportCapture() {
+    const items = this.capture.take();
+    const chat = this.capture.chat;
+    if (!items.length || !chat) return;
+    await this.send(chat, { text: `📡 Capturé ${items.length} mensaje(s). Mándale captura de esto a quien programa el bot (no lleva datos privados):` });
+    for (const [i, it] of items.entries()) {
+      await this.send(chat, { text: `*${i + 1}.* ${it.kinds.join(', ')} · ${it.size} bytes\n\`\`\`\n${it.tree.slice(0, 3500)}\n\`\`\`` });
+    }
   }
 
   /* ================================================================ */
