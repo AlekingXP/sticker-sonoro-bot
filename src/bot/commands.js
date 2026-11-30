@@ -463,7 +463,7 @@ export function menuText(bot) {
     '',
     '*🖼️ Stickers*',
     `• *${p}s* — envía o responde a una foto, GIF o vídeo`,
-    `   _${p}s crop_ recorta · _${p}s circulo_ redondo · _${p}s Pack|Autor_`,
+    `   _${p}s completo_ deja el video entero · _${p}s circulo_ redondo · _${p}s Pack|Autor_`,
     `• *${p}take Pack|Autor* — cambia el paquete/autor de un sticker`,
     `• *${p}toimg* — sticker → imagen (o vídeo si es animado)`,
     '',
