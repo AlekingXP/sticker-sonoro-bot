@@ -168,7 +168,7 @@ const VIDEO_ATTEMPTS = [
 
 // Modo largo (en prueba, `.sa largo`): hasta 60 s con menos cuadros por segundo y menos resolución, hasta 1 MB.
 // Los stickers con sonido que hace WhatsApp pesan ~800 KB, así que para esos el límite de 500 KB no aplica igual.
-export const LONG = Object.freeze({ seconds: 60, bytes: 1024 * 1024 });
+export const LONG = Object.freeze({ seconds: 60, maxSeconds: 300, bytes: 1024 * 1024 });
 const LONG_ATTEMPTS = [
   { fps: 10, quality: 45, inner: 448 },
   { fps: 8, quality: 35, inner: 384 },
@@ -177,7 +177,8 @@ const LONG_ATTEMPTS = [
   { fps: 4, quality: 14, inner: 256 },
   { fps: 3, quality: 10, inner: 224 },
   { fps: 3, quality: 6, inner: 192, seconds: 45 },
-  { fps: 2, quality: 5, inner: 192, seconds: 30 }
+  { fps: 2, quality: 5, inner: 192, seconds: 30 },
+  { fps: 2, quality: 5, inner: 160, seconds: 20 }
 ];
 
 function videoFilterGraph({ fps, inner, mode }) {
@@ -195,7 +196,7 @@ function videoFilterGraph({ fps, inner, mode }) {
 
 export async function videoFileToStickerWebp(file, dir, { mode = 'contain', maxSeconds = LIMITS.maxAnimatedSeconds, duration = null, long = false } = {}) {
   const budget = (long ? LONG.bytes : LIMITS.animatedBytes) - LIMITS.exifMargin;
-  const limitSeconds = Math.min(maxSeconds, long ? LONG.seconds : LIMITS.maxAnimatedSeconds);
+  const limitSeconds = Math.min(maxSeconds, long ? LONG.maxSeconds : LIMITS.maxAnimatedSeconds);
   const attempts = long ? LONG_ATTEMPTS : VIDEO_ATTEMPTS;
   const out = path.join(dir, 'sticker.webp');
   let maskFile = null;
@@ -230,6 +231,11 @@ export async function videoFileToStickerWebp(file, dir, { mode = 'contain', maxS
     }
     // Si quedó muy lejos del límite, saltamos un escalón para ahorrar tiempo.
     if (webp.length > budget * 2.2 && i < attempts.length - 2) i++;
+  }
+  // En modo largo nunca se queda en error: si ni así cabe, se hace como un sticker normal (10 s, 500 KB).
+  if (long) {
+    const short = await videoFileToStickerWebp(file, dir, { mode, maxSeconds: LIMITS.maxAnimatedSeconds, duration, long: false });
+    return { ...short, cut: duration != null ? duration > short.seconds + 0.25 : short.cut };
   }
   throw new UserError(`No logré comprimir el vídeo por debajo de ${(budget / 1024 + 2) | 0} KB (mínimo ${(smallest.length / 1024) | 0} KB). Prueba con un clip más corto o más simple.`);
 }

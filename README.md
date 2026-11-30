@@ -51,7 +51,7 @@ Message
 | Permisos inexistentes | Solo el creador, un admin del grupo o el dueño pueden quitar un sonido o cambiar la reproducción automática |
 | Dependencias de procedencia dudosa (forks de Baileys con malware) | Solo paquetes oficiales y auditados, versiones fijas, scripts de instalación bloqueados y comprobación anti-forks (ver *Seguridad*) |
 | Sin forma de manejarlo desde fuera | **API de control remoto** con token, avisos firmados y eventos en vivo, para manejarlo desde tu panel (AlexRPJ) |
-| Sin pruebas | **76 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
+| Sin pruebas | **77 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
 
 ---
 
@@ -75,7 +75,7 @@ Prefijos por defecto: `.` `!` `/` `#` (configurable).
 | `.sa` | Respondiendo a una **foto, GIF o sticker** → el bot te pide el audio (nota de voz, canción o vídeo) |
 | `.sa` | Respondiendo a un **audio** → el bot te pide la imagen |
 | `.sa nombre` · `.sa circulo` | Ponle nombre · hazlo redondo |
-| `.sa largo` | **En prueba:** video y audio de hasta **1 minuto** (menos cuadros por segundo y resolución, hasta 1 MB). Los stickers con sonido de WhatsApp pesan ~800 KB, así que el límite de 500 KB / 10 s de los animados normales no aplica igual; falta confirmar en cada teléfono |
+| `.sa` (duración) | El video puede durar **lo que sea**: el sticker con sonido dura hasta **1 minuto** (`SA_MAX_SECONDS`, probado en iPhone). Si el video es más largo se recorta solo; si no cabe en 1 MB, prueba más corto (45 s, 30 s, 20 s…) y al final como sticker normal de 10 s: nunca se queda en error. `.sa corto` = 10 s con más calidad |
 | `.sonidos` | Lista los sonoros del chat. `.sonidos 3` reenvía el n.º 3 para guardarlo en favoritos |
 | `.quitarsonido` | Responde a un sticker para quitarle el audio |
 | `.autoaudio on/off` | Activa o desactiva que suenen solos en este chat (en grupos solo admins) |

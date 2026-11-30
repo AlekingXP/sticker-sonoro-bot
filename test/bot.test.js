@@ -536,3 +536,13 @@ test('en grupos cualquiera usa los comandos aunque el bot no sea público; en pr
   await bot.handle(incoming({ user: BETO, text: '.s', media: image(fx.files['photo.jpg']) }));
   assert.equal(sock.out().length, 0, 'con PUBLIC_GROUPS=false tampoco en grupos');
 });
+
+test('.sa hace sticker del video que sea: 12 s quedan enteros; «corto» lo deja en 10 s', async () => {
+  await bot.handle(incoming({ text: '.sa', quoted: video(fx.files['long_video.mp4']) }));
+  const voice1 = sock.out().find((x) => x.content.audio);
+  assert.ok(voice1.content.seconds >= 11, `audio de ${voice1.content.seconds}s`);
+  assert.ok(!/recorté|lo dejé en/.test(sock.out().at(-1).content.text), 'sin recorte');
+  const mark = sock.sent.length;
+  await bot.handle(incoming({ text: '.sa corto', quoted: video(fx.files['long_video.mp4']) }));
+  assert.match(sock.out(mark).at(-1).content.text, /lo dejé en 10s/);
+});

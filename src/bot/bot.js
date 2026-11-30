@@ -690,23 +690,26 @@ export class Bot {
    */
   async makeSonoro({ visualBuffer, audioBuffer, linkSha = null, mode = 'auto', packName, publisher, long = false }) {
     const cfg = this.config;
-    const audioSeconds = long ? Math.max(cfg.maxAudioSeconds, this.media.LONG?.seconds ?? 60) : cfg.maxAudioSeconds;
-    const voice = await this.cpu(() =>
-      this.media.toVoiceNote(audioBuffer, { maxSeconds: audioSeconds, normalize: cfg.normalizeAudio, trimSilence: cfg.trimSilence })
-    );
-    if (linkSha) return { sha: linkSha, webp: visualBuffer || null, animated: null, voice, cut: false, linked: true };
+    let audioSeconds = long ? Math.max(cfg.maxAudioSeconds, cfg.soundStickerSeconds) : cfg.maxAudioSeconds;
+    const toVoice = () =>
+      this.cpu(() => this.media.toVoiceNote(audioBuffer, { maxSeconds: audioSeconds, normalize: cfg.normalizeAudio, trimSilence: cfg.trimSilence }));
+    if (linkSha) return { sha: linkSha, webp: visualBuffer || null, animated: null, voice: await toVoice(), cut: false, linked: true };
     const st = await this.cpu(() =>
       this.media.createSticker(visualBuffer, {
         mode,
-        maxSeconds: long ? (this.media.LONG?.seconds ?? 60) : cfg.maxStickerSeconds,
+        maxSeconds: long ? cfg.soundStickerSeconds : cfg.maxStickerSeconds,
         packName,
         publisher,
         emojis: ['🔊'],
         long
       })
     );
+    // Si el audio sale del mismo video y el sticker quedó más corto (no cabía), el audio se corta igual, para que
+    // vayan juntos.
+    if (audioBuffer === visualBuffer && st.seconds) audioSeconds = Math.min(audioSeconds, Math.ceil(st.seconds));
+    const voice = await toVoice();
     this.store.bump('stickers');
-    return { sha: sha256b64(st.webp), webp: st.webp, animated: st.animated, voice, cut: !!st.cut, linked: false };
+    return { sha: sha256b64(st.webp), webp: st.webp, animated: st.animated, voice, cut: !!st.cut, seconds: st.seconds, linked: false };
   }
 
   /** Datos públicos de un sonoro (para la API y los eventos). */
@@ -759,10 +762,9 @@ export class Bot {
     this.events.publish('sonoro.created', { ...this.sonoroInfo(sha), source: 'whatsapp', linked: made.linked });
 
     const notes = [];
-    if (long) notes.push('🧪 Modo largo (en prueba): menos calidad para que quepa más tiempo. Dime si en tu teléfono suena completo.');
-    const maxV = long ? (this.media.LONG?.seconds ?? 60) : cfg.maxStickerSeconds;
-    const maxA = long ? Math.max(cfg.maxAudioSeconds, this.media.LONG?.seconds ?? 60) : cfg.maxAudioSeconds;
-    if (cut) notes.push(`✂️ El vídeo se recortó a ${maxV}s${long ? '' : ' (límite de WhatsApp)'}.`);
+    const maxV = long ? (cfg.soundStickerSeconds) : cfg.maxStickerSeconds;
+    const maxA = long ? Math.max(cfg.maxAudioSeconds, cfg.soundStickerSeconds) : cfg.maxAudioSeconds;
+    if (cut) notes.push(`✂️ El video era más largo: lo dejé en ${made.seconds ? Math.round(made.seconds) : maxV}s, el máximo que cabe.`);
     if (voice.cut) notes.push(`✂️ El audio se recortó a ${maxA}s.`);
     if (!native && !this.autoPlayEnabled(m.chat)) notes.push(`ℹ️ La reproducción automática está apagada aquí (*${this.prefix}autoaudio on*).`);
     await this.reply(
