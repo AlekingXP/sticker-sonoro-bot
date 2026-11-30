@@ -538,6 +538,9 @@ test('en grupos cualquiera usa los comandos aunque el bot no sea público; en pr
 });
 
 test('.sa hace sticker del video que sea: 12 s quedan enteros; «corto» lo deja en 10 s', async () => {
+  // El video de prueba es muy cargado (testsrc2): con 4 MB cabe entero y fluido.
+  await rm(dataDir, { recursive: true, force: true });
+  await freshBot({ SA_MAX_KB: '4096' });
   await bot.handle(incoming({ text: '.sa', quoted: video(fx.files['long_video.mp4']) }));
   const voice1 = sock.out().find((x) => x.content.audio);
   assert.ok(voice1.content.seconds >= 11, `audio de ${voice1.content.seconds}s`);
