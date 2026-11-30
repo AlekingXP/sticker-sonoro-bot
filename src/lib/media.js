@@ -428,7 +428,7 @@ export function computeWaveform(pcm, bars = 64) {
  * Convierte cualquier audio o vídeo con sonido en una nota de voz de WhatsApp
  * (OGG/Opus mono 48 kHz) + duración + forma de onda.
  */
-export async function toVoiceNote(buf, { maxSeconds = 30, normalize = true, trimSilence = true } = {}) {
+export async function toVoiceNote(buf, { maxSeconds = 30, normalize = true, trimSilence = true, bitrate = '64k' } = {}) {
   return withTmp(async (dir) => {
     const input = path.join(dir, 'input');
     const out = path.join(dir, 'voice.ogg');
@@ -449,7 +449,7 @@ export async function toVoiceNote(buf, { maxSeconds = 30, normalize = true, trim
           ...(af ? ['-af', af] : []),
           '-t', String(maxSeconds),
           '-ac', '1', '-ar', '48000',
-          '-c:a', 'libopus', '-b:a', '64k', '-vbr', 'on', '-application', 'voip',
+          '-c:a', 'libopus', '-b:a', bitrate, '-vbr', 'on', '-application', 'voip',
           '-map_metadata', '-1',
           '-f', 'ogg', out
         ],

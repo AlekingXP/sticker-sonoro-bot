@@ -62,7 +62,7 @@ Trucos:
 ## Duración, fluidez y peso
 
 - `.sa` acepta el video que sea (descarga hasta `MAX_DOWNLOAD_MB`=300) y dura hasta `SA_MAX_SECONDS` (60 s).
-- **Peso máximo 1 MB, fijo** (`SA_MAX_KB` no pasa de 1024): con 3 MB llega y suena, pero el iPhone no deja reenviarlo desde favoritos («This sticker is no longer available»); probado 1 MB sí, 1.5 MB no.
+- **Tope para reenviar: sticker + audio ≤ 1 000 000 bytes** (`SOUND_STICKER_TOTAL_BYTES` en bot.js, con 16 KB de margen). Probado en iPhone: ~940 KB sí; 1006 KB de sticker + audio → «can't be forwarded because they're too large»; 3 MB → «no longer available». El audio de los stickers con sonido va a 32 kbps (64 kbps pesaba 240 KB en 30 s). El aviso del bot dice «(30s · 950 KB con audio)».
 - **Fluido:** se ve trabado cuando bajan los cuadros por segundo. `.sa` mantiene 12-15 cuadros/s: baja calidad y detalle (encoger y volver a agrandar a 512, filtro de ruido hqdn3d) y, si no alcanza, acorta. Cada look se mide con 6 s de muestra.
 - **`.sa todo`:** el video entero; tras los looks fluidos sigue bajando detalle, calidad y cuadros/s (hasta 4) y elige el primero que quepa entero.
 - Medido (1 MB): video pesado de 32 s → `.sa` 25 s a 12 c/s, `.sa todo` 32 s a 10 c/s; video de 60 s → `.sa` 38 s, `.sa todo` 60 s a 8 c/s. ~40 s de proceso.

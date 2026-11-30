@@ -562,8 +562,16 @@ test('el peso máximo del sticker con sonido es 1 MB aunque se pida más (el iPh
 test('.sa con un número limita la duración y el aviso dice segundos y peso', async () => {
   await bot.handle(incoming({ text: '.sa 5', quoted: video(fx.files['long_video.mp4']) }));
   const note = sock.out().at(-1).content.text;
-  const m = note.match(/\((\d+)s · (\d+) KB\)/);
+  const m = note.match(/\((\d+)s · (\d+) KB con audio\)/);
   assert.ok(m, note);
   assert.ok(Number(m[1]) <= 5, note);
-  assert.ok(Number(m[2]) <= 1024, note);
+  assert.ok(Number(m[2]) * 1024 <= 1_000_000, 'sticker + audio caben en 1 000 000 bytes');
+});
+
+test('.sa todo: el sticker más su audio nunca pasan de 1 000 000 bytes (lo que el iPhone deja reenviar)', async () => {
+  await bot.handle(incoming({ text: '.sa todo', quoted: video(fx.files['long_video.mp4']) }));
+  const entry = store.listSounds()[0];
+  const webp = await store.readSticker(entry);
+  const audio = await store.readSoundAudio(entry);
+  assert.ok(webp.length + audio.ogg.length <= 1_000_000, `${webp.length} + ${audio.ogg.length}`);
 });

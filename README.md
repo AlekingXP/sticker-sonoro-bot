@@ -51,7 +51,7 @@ Message
 | Permisos inexistentes | Solo el creador, un admin del grupo o el dueño pueden quitar un sonido o cambiar la reproducción automática |
 | Dependencias de procedencia dudosa (forks de Baileys con malware) | Solo paquetes oficiales y auditados, versiones fijas, scripts de instalación bloqueados y comprobación anti-forks (ver *Seguridad*) |
 | Sin forma de manejarlo desde fuera | **API de control remoto** con token, avisos firmados y eventos en vivo, para manejarlo desde tu panel (AlexRPJ) |
-| Sin pruebas | **80 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
+| Sin pruebas | **81 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
 
 ---
 
@@ -75,8 +75,8 @@ Prefijos por defecto: `.` `!` `/` `#` (configurable).
 | `.sa` | Respondiendo a una **foto, GIF o sticker** → el bot te pide el audio (nota de voz, canción o vídeo) |
 | `.sa` | Respondiendo a un **audio** → el bot te pide la imagen |
 | `.sa nombre` · `.sa circulo` | Ponle nombre · hazlo redondo |
-| `.sa` (duración) | El video puede durar **lo que sea**. El sticker con sonido sale **siempre fluido** (15 cuadros/s) y dura hasta 1 minuto (`SA_MAX_SECONDS`). Pesa como máximo **1 MB**: con más llega y suena, pero el iPhone **no deja reenviarlo desde favoritos** (probado: 1 MB sí, 1.5 MB no). Si no cabe, baja el detalle y, si hace falta, se acorta en vez de verse a saltos (o usa `.sa todo`); nunca se queda en error |
-| `.sa 20` · `.sa todo 30` | Un número pone la duración máxima en segundos. El bot dice cuánto dura y pesa cada sticker («(30s · 850 KB)») |
+| `.sa` (duración) | El video puede durar **lo que sea**. El sticker con sonido sale **siempre fluido** (15 cuadros/s) y dura hasta 1 minuto (`SA_MAX_SECONDS`). Sticker **y su audio** pesan juntos como máximo **1 000 000 bytes** (~977 KB): con más llega y suena, pero el iPhone **no deja reenviarlo** («too large»; probado: 940 KB sí, 1006 KB no). El audio va a 32 kbps para dejarle más espacio a la imagen. Si no cabe, baja el detalle y, si hace falta, se acorta en vez de verse a saltos (o usa `.sa todo`); nunca se queda en error |
+| `.sa 20` · `.sa todo 30` | Un número pone la duración máxima en segundos. El bot dice cuánto dura y pesa cada sticker con su audio («(30s · 950 KB con audio)») |
 | `.sa todo` | El video **entero** en el sticker: baja la calidad lo justo (detalle y, si hace falta, cuadros por segundo) para que quepa en 1 MB. Un video pesado de 32 s queda entero a ~10 cuadros/s; uno de 60 s, a ~8 |
 | `.sonidos` | Lista los sonoros del chat. `.sonidos 3` reenvía el n.º 3 para guardarlo en favoritos |
 | `.quitarsonido` | Responde a un sticker para quitarle el audio |
