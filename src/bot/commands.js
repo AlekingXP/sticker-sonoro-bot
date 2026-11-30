@@ -4,7 +4,6 @@ import { addStickerMetadata, readStickerMetadata, isAnimatedWebp } from '../lib/
 import { fold, formatDuration, sha256b64 } from '../lib/util.js';
 import { isVisual, isSound } from './message.js';
 import { parseChannelRef } from '../lib/channel.js';
-import { updateSettings } from '../settings.js';
 
 const MUTE_WORDS = new Set(['mudo', 'sinaudio', 'sinsonido', 'silencio', 'solo']);
 const REMOVE_WORDS = new Set(['quitar', 'borrar', 'off', 'ninguno']);
@@ -76,9 +75,14 @@ export function buildCommands(bot) {
       async run({ m, args }) {
         // Por defecto, el video que sea: hasta SA_MAX_SECONDS (60 s), recortado y comprimido solo. «corto» = 10 s
         // con más calidad. («largo» se acepta y no cambia nada.)
-        const LEN_WORDS = ['largo', 'long', 'minuto', 'corto', 'short'];
+        // «todo»/«entero»: el video completo en 1 MB, bajando la calidad lo justo para que quepa.
+        const LEN_WORDS = ['largo', 'long', 'minuto', 'corto', 'short', 'todo', 'entero', 'all'];
         const long = !args.some((a) => ['corto', 'short'].includes(fold(a)));
-        const { mode, rest } = parseModeArgs(args.filter((a) => !LEN_WORDS.includes(fold(a))));
+        const whole = long && args.some((a) => ['todo', 'entero', 'all'].includes(fold(a)));
+        // Un número («.sa todo 30», «.sa 20s») = duración máxima en segundos.
+        const secArg = args.find((a) => /^\d{1,3}s?$/i.test(a));
+        const seconds = secArg ? Math.max(3, Math.min(bot.config.soundStickerSeconds, Number.parseInt(secArg, 10))) : null;
+        const { mode, rest } = parseModeArgs(args.filter((a) => !LEN_WORDS.includes(fold(a)) && a !== secArg));
         const name = rest.slice(0, 40) || null;
         const candidates = [m.media, m.quoted?.media].filter(Boolean);
         const visualMedia = candidates.find(isVisual) || null;
@@ -93,7 +97,7 @@ export function buildCommands(bot) {
               `2️⃣ Responde a una *foto, GIF o sticker* con *${p()}sa* y después envía el *audio*.`,
               `3️⃣ Responde a un *audio/nota de voz* con *${p()}sa* y después envía la *imagen*.`,
               `El video puede durar lo que sea: lo recorto a ${bot.config.soundStickerSeconds}s si hace falta.`,
-              `Opcional: _${p()}sa nombre_ · _${p()}sa circulo_ · _${p()}sa completo_ · _${p()}sa corto_ (10 s, más calidad)`
+              `Opcional: _${p()}sa nombre_ · _${p()}sa todo_ (el video entero, con menos calidad) · _${p()}sa circulo_ · _${p()}sa completo_ (sin recortar los lados) · _${p()}sa corto_ (10 s, más calidad) · _${p()}sa 20_ (máximo 20 s)`
             ].join('\n')
           );
         }
@@ -105,15 +109,15 @@ export function buildCommands(bot) {
           audio = { media: visualMedia, buffer: visual.buffer };
         }
 
-        if (visual && audio) return bot.createSonoro(m, { visual, audio, name, mode, long });
+        if (visual && audio) return bot.createSonoro(m, { visual, audio, name, mode, long, whole, seconds });
 
         const secs = bot.config.pendingTimeoutSec;
         if (visual) {
-          bot.startPending(m, { need: 'audio', visual, name, mode, long });
+          bot.startPending(m, { need: 'audio', visual, name, mode, long, whole, seconds });
           await bot.react(m, '🎙️');
           return bot.reply(m, `🎙️ ¡Listo! Ahora *envía el audio* (nota de voz, canción o vídeo con sonido) en los próximos ${secs}s.\nEscribe *${p()}cancelar* para salir.`);
         }
-        bot.startPending(m, { need: 'visual', audio, name, mode, long });
+        bot.startPending(m, { need: 'visual', audio, name, mode, long, whole, seconds });
         await bot.react(m, '🖼️');
         return bot.reply(m, `🖼️ ¡Tengo el audio! Ahora *envía la foto, GIF, vídeo o sticker* en los próximos ${secs}s.\nEscribe *${p()}cancelar* para salir.`);
       }
@@ -337,27 +341,6 @@ ${tip}`);
             `• *${p()}canal <enlace>* cambia el canal · *${p()}canal quitar* lo quita`
           ].join('\n')
         );
-      }
-    },
-
-    {
-      name: 'peso',
-      aliases: ['tamano', 'tamaño', 'fluidez'],
-      ownerOnly: true,
-      description: 'Peso máximo del sticker con sonido (más peso = más tiempo fluido)',
-      run: ({ m, args }) => {
-        const cur = bot.config.soundStickerKB;
-        const raw = Number.parseFloat(String(args[0] || '').replace(',', '.'));
-        if (!Number.isFinite(raw)) {
-          return bot.reply(
-            m,
-            `⚖️ Peso máximo de los stickers con sonido: *${(cur / 1024).toFixed(1)} MB*. Siempre salen fluidos; con más peso cabe más tiempo y más detalle.\nCambiar: *${p()}peso 3* (3 MB) · *${p()}peso 1* (lo probado).`
-          );
-        }
-        const kb = Math.round(raw <= 20 ? raw * 1024 : raw);
-        const res = updateSettings(bot.config, bot.store, { soundStickerKB: kb });
-        if (res.errors) return bot.reply(m, '⚠️ Pon un peso entre 0.3 y 15 MB.');
-        return bot.reply(m, `✅ Listo: hasta *${(kb / 1024).toFixed(1)} MB*. Haz un *${p()}sa* y dime si llega y suena bien.`);
       }
     },
 

@@ -109,7 +109,7 @@ test('computeWaveform normaliza a 0–100', () => {
   assert.deepEqual(Array.from(computeWaveform(Buffer.alloc(0))), new Array(64).fill(0));
 });
 
-test('sticker con sonido: siempre fluido (15 cuadros/s); con poco peso se acorta, con más peso queda entero', async () => {
+test('sticker con sonido: siempre fluido (12-15 cuadros/s); con poco peso se acorta, con más peso queda entero', async () => {
   const { mkdtemp, readFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const path = await import('node:path');
@@ -132,7 +132,7 @@ test('sticker con sonido: siempre fluido (15 cuadros/s); con poco peso se acorta
     const light = await createSticker(buf, { long: true, maxSeconds: 60, maxBytes: 1024 * 1024 });
     assert.ok(light.webp.length <= 1024 * 1024, `pesa ${light.webp.length}`);
     assert.equal(getWebpInfo(light.webp).width, LIMITS.size);
-    assert.ok((await fps(light.webp)) >= 14, 'fluido');
+    assert.ok((await fps(light.webp)) >= 11, 'fluido (12-15 cuadros/s)');
 
     const heavy = await createSticker(buf, { long: true, maxSeconds: 60, maxBytes: 6 * 1024 * 1024 });
     assert.equal(heavy.cut, false, 'con más peso queda entero');

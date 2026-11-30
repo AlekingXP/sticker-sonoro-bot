@@ -24,6 +24,8 @@ import { parseInviteCode } from '../lib/invite.js';
 import path from 'node:path';
 
 const CHANNEL_CACHE_MS = 10 * 60 * 1000;
+// Tope para reenviar un sticker con sonido desde favoritos en iPhone: sticker + audio (el «MB» de 1 000 000 bytes).
+const SOUND_STICKER_TOTAL_BYTES = 1_000_000;
 
 const IGNORED_TYPES = new Set([
   'protocolMessage',
@@ -661,14 +663,14 @@ export class Bot {
           throw new UserError('Ese vídeo no tiene sonido 🔇 Envía otro audio (o *.cancelar*).');
         }
         this.clearPending(key);
-        await this.createSonoro(m, { visual: p.visual, audio: { media, buffer }, name: p.name, mode: p.mode, long: p.long });
+        await this.createSonoro(m, { visual: p.visual, audio: { media, buffer }, name: p.name, mode: p.mode, long: p.long, whole: p.whole, seconds: p.seconds });
         return true;
       }
       if (p.need === 'visual' && isVisual(media)) {
         await this.react(m, '⏳');
         const visual = { media, buffer: await this.download(media) };
         this.clearPending(key);
-        await this.createSonoro(m, { visual, audio: p.audio, name: p.name, mode: p.mode, long: p.long });
+        await this.createSonoro(m, { visual, audio: p.audio, name: p.name, mode: p.mode, long: p.long, whole: p.whole, seconds: p.seconds });
         return true;
       }
     } catch (err) {
@@ -688,27 +690,39 @@ export class Bot {
    *  visualBuffer: imagen/GIF/vídeo/sticker · audioBuffer: audio o vídeo con sonido
    *  linkSha: si se da, se vincula ese sticker existente tal cual (no se recodifica).
    */
-  async makeSonoro({ visualBuffer, audioBuffer, linkSha = null, mode = 'auto', packName, publisher, long = false }) {
+  async makeSonoro({ visualBuffer, audioBuffer, linkSha = null, mode = 'auto', packName, publisher, long = false, whole = false, seconds = null }) {
     const cfg = this.config;
-    let audioSeconds = long ? Math.max(cfg.maxAudioSeconds, cfg.soundStickerSeconds) : cfg.maxAudioSeconds;
+    const maxLong = seconds || cfg.soundStickerSeconds; // «.sa 30»: tope pedido
+    let audioSeconds = long ? (seconds || Math.max(cfg.maxAudioSeconds, cfg.soundStickerSeconds)) : cfg.maxAudioSeconds;
+    // En los stickers con sonido el audio va a 32 kbps (los de WhatsApp usan ~26): se oye igual y pesa la mitad.
+    const bitrate = long ? '32k' : '64k';
     const toVoice = () =>
-      this.cpu(() => this.media.toVoiceNote(audioBuffer, { maxSeconds: audioSeconds, normalize: cfg.normalizeAudio, trimSilence: cfg.trimSilence }));
+      this.cpu(() =>
+        this.media.toVoiceNote(audioBuffer, { maxSeconds: audioSeconds, normalize: cfg.normalizeAudio, trimSilence: cfg.trimSilence, bitrate })
+      );
     if (linkSha) return { sha: linkSha, webp: visualBuffer || null, animated: null, voice: await toVoice(), cut: false, linked: true };
+    // El iPhone solo deja reenviar stickers con sonido de hasta ~1 MB contando el sticker Y su audio (probado: 940 KB
+    // sí; 1006 KB + audio, «too large»). Se cuenta el MB como 1 000 000 bytes, se resta el audio y un margen.
+    let voice = long ? await toVoice() : null;
+    const total = Math.min(cfg.soundStickerKB * 1024, SOUND_STICKER_TOTAL_BYTES);
+    const maxBytes = Math.max(200 * 1024, total - (voice ? voice.ogg.length : 0) - 16 * 1024);
     const st = await this.cpu(() =>
       this.media.createSticker(visualBuffer, {
         mode,
-        maxSeconds: long ? cfg.soundStickerSeconds : cfg.maxStickerSeconds,
+        maxSeconds: long ? maxLong : cfg.maxStickerSeconds,
         packName,
         publisher,
         emojis: ['🔊'],
         long,
-        maxBytes: cfg.soundStickerKB * 1024
+        whole,
+        maxBytes
       })
     );
     // Si el audio sale del mismo video y el sticker quedó más corto (no cabía), el audio se corta igual, para que
     // vayan juntos.
-    if (audioBuffer === visualBuffer && st.seconds) audioSeconds = Math.min(audioSeconds, Math.ceil(st.seconds));
-    const voice = await toVoice();
+    const shorter = audioBuffer === visualBuffer && st.seconds && Math.ceil(st.seconds) < audioSeconds;
+    if (shorter) audioSeconds = Math.ceil(st.seconds);
+    if (!voice || shorter) voice = await toVoice();
     this.store.bump('stickers');
     return { sha: sha256b64(st.webp), webp: st.webp, animated: st.animated, voice, cut: !!st.cut, seconds: st.seconds, linked: false };
   }
@@ -727,7 +741,7 @@ export class Bot {
     };
   }
 
-  async createSonoro(m, { visual, audio, name = null, mode = 'auto', long = false }) {
+  async createSonoro(m, { visual, audio, name = null, mode = 'auto', long = false, whole = false, seconds = null }) {
     const cfg = this.config;
     await this.react(m, '⏳');
     const linkExisting = visual.media.kind === 'sticker' && !!visual.media.fileSha256 && (mode === 'auto' || mode === 'contain');
@@ -746,6 +760,8 @@ export class Bot {
       linkSha: linkExisting ? visual.media.fileSha256 : null,
       mode,
       long,
+      whole,
+      seconds,
       ...this.packFor(m)
     });
     const { sha, webp, voice, cut } = made;
@@ -765,13 +781,16 @@ export class Bot {
     const notes = [];
     const maxV = long ? (cfg.soundStickerSeconds) : cfg.maxStickerSeconds;
     const maxA = long ? Math.max(cfg.maxAudioSeconds, cfg.soundStickerSeconds) : cfg.maxAudioSeconds;
-    if (cut) notes.push(`✂️ El video era más largo: lo dejé en ${made.seconds ? Math.round(made.seconds) : maxV}s, el máximo que cabe.`);
+    if (cut) {
+      notes.push(`✂️ El video era más largo: lo dejé en ${made.seconds ? Math.round(made.seconds) : maxV}s, el máximo que cabe.`);
+      if (!whole) notes.push(`💡 Para meterlo entero con menos calidad: *${this.prefix}sa todo*`);
+    } else if (whole) notes.push('📼 Entero: bajé la calidad lo justo para que cupiera en 1 MB.');
     if (voice.cut && !cut) notes.push(`✂️ El audio se recortó a ${Math.round(voice.seconds) || maxA}s.`);
     if (!native && !this.autoPlayEnabled(m.chat)) notes.push(`ℹ️ La reproducción automática está apagada aquí (*${this.prefix}autoaudio on*).`);
     await this.reply(
       m,
       [
-        `🔊 *¡Sticker ${native ? 'con sonido' : 'sonoro'} listo!*${name ? ` — _${name}_` : ''} (${voice.seconds}s)`,
+        `🔊 *¡Sticker ${native ? 'con sonido' : 'sonoro'} listo!*${name ? ` — _${name}_` : ''} (${Math.round(made.seconds || voice.seconds)}s${webp ? ` · ${Math.round((webp.length + (voice?.ogg?.length || 0)) / 1024)} KB con audio` : ''})`,
         linkExisting ? 'Vinculé el audio a ese sticker.' : '',
         native
           ? 'Guárdalo en ⭐ favoritos: suena en cualquier chat al tocar la bocina 🔈 (con WhatsApp actualizado).'

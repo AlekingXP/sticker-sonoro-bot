@@ -24,7 +24,6 @@ const SCHEMA = {
   maxStickerSeconds: int(1, 10),
   maxAudioSeconds: int(1, 600),
   soundStickerSeconds: int(10, 300),
-  soundStickerKB: int(300, 16000),
   pendingTimeoutSec: int(15, 3600),
   playCooldownSec: int(0, 3600),
   userCooldownSec: int(0, 3600),

@@ -537,11 +537,9 @@ test('en grupos cualquiera usa los comandos aunque el bot no sea público; en pr
   assert.equal(sock.out().length, 0, 'con PUBLIC_GROUPS=false tampoco en grupos');
 });
 
-test('.sa hace sticker del video que sea: 12 s quedan enteros; «corto» lo deja en 10 s', async () => {
-  // El video de prueba es muy cargado (testsrc2): con 4 MB cabe entero y fluido.
-  await rm(dataDir, { recursive: true, force: true });
-  await freshBot({ SA_MAX_KB: '4096' });
-  await bot.handle(incoming({ text: '.sa', quoted: video(fx.files['long_video.mp4']) }));
+test('.sa todo mete el video entero en 1 MB; «corto» lo deja en 10 s', async () => {
+  // El video de prueba es muy cargado (testsrc2): con «todo» cabe entero en 1 MB (con menos calidad).
+  await bot.handle(incoming({ text: '.sa todo', quoted: video(fx.files['long_video.mp4']) }));
   const voice1 = sock.out().find((x) => x.content.audio);
   assert.ok(voice1.content.seconds >= 11, `audio de ${voice1.content.seconds}s`);
   assert.ok(!/recorté|lo dejé en/.test(sock.out().at(-1).content.text), 'sin recorte');
@@ -551,4 +549,29 @@ test('.sa hace sticker del video que sea: 12 s quedan enteros; «corto» lo deja
   const secs = Number(note.match(/lo dejé en (\d+)s/)?.[1]);
   assert.ok(secs > 0 && secs <= 10, note);
   assert.ok(!/audio se recortó/.test(note), 'un solo aviso de recorte');
+});
+
+test('el peso máximo del sticker con sonido es 1 MB aunque se pida más (el iPhone no reenvía los más pesados)', async () => {
+  await rm(dataDir, { recursive: true, force: true });
+  await freshBot({ SA_MAX_KB: '4096' });
+  assert.equal(bot.config.soundStickerKB, 1024);
+  await bot.handle(incoming({ chat: '5219990000000@s.whatsapp.net', user: OWNER, text: '.peso 3' }));
+  assert.equal(bot.config.soundStickerKB, 1024, 'ya no hay .peso');
+});
+
+test('.sa con un número limita la duración y el aviso dice segundos y peso', async () => {
+  await bot.handle(incoming({ text: '.sa 5', quoted: video(fx.files['long_video.mp4']) }));
+  const note = sock.out().at(-1).content.text;
+  const m = note.match(/\((\d+)s · (\d+) KB con audio\)/);
+  assert.ok(m, note);
+  assert.ok(Number(m[1]) <= 5, note);
+  assert.ok(Number(m[2]) * 1024 <= 1_000_000, 'sticker + audio caben en 1 000 000 bytes');
+});
+
+test('.sa todo: el sticker más su audio nunca pasan de 1 000 000 bytes (lo que el iPhone deja reenviar)', async () => {
+  await bot.handle(incoming({ text: '.sa todo', quoted: video(fx.files['long_video.mp4']) }));
+  const entry = store.listSounds()[0];
+  const webp = await store.readSticker(entry);
+  const audio = await store.readSoundAudio(entry);
+  assert.ok(webp.length + audio.ogg.length <= 1_000_000, `${webp.length} + ${audio.ogg.length}`);
 });
