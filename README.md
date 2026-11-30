@@ -51,7 +51,7 @@ Message
 | Permisos inexistentes | Solo el creador, un admin del grupo o el dueño pueden quitar un sonido o cambiar la reproducción automática |
 | Dependencias de procedencia dudosa (forks de Baileys con malware) | Solo paquetes oficiales y auditados, versiones fijas, scripts de instalación bloqueados y comprobación anti-forks (ver *Seguridad*) |
 | Sin forma de manejarlo desde fuera | **API de control remoto** con token, avisos firmados y eventos en vivo, para manejarlo desde tu panel (AlexRPJ) |
-| Sin pruebas | **75 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
+| Sin pruebas | **76 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
 
 ---
 
@@ -63,7 +63,7 @@ Prefijos por defecto: `.` `!` `/` `#` (configurable).
 | Comando | Qué hace |
 |---|---|
 | `.s` | En el pie de una foto/GIF/vídeo, o respondiendo a uno → sticker |
-| `.s crop` · `.s circulo` | Recorte cuadrado inteligente · sticker redondo |
+| `.s completo` · `.s circulo` | Los videos y GIF **llenan todo el cuadro, centrados**, para que el sticker se vea grande en el chat; `completo` deja el video entero con bordes transparentes · sticker redondo |
 | `.s Mi pack\|Mi nombre` | Paquete y autor personalizados |
 | `.take Pack\|Autor` | Responde a un sticker para cambiarle paquete/autor (si era sonoro, **conserva el sonido**) |
 | `.toimg` | Sticker → imagen, o → vídeo si es animado |

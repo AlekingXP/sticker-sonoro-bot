@@ -265,9 +265,12 @@ async function animatedWebpToSticker(buf, mode) {
  * Crea un sticker listo para enviar a partir de cualquier imagen, GIF, vídeo o sticker.
  * @returns {Promise<{webp: Buffer, animated: boolean, cut?: boolean}>}
  */
-export async function createSticker(buf, { mode = 'contain', maxSeconds = LIMITS.maxAnimatedSeconds, packName = '', publisher = '', emojis, packId, long = false } = {}) {
-  if (!MODES.includes(mode)) mode = 'contain';
+export async function createSticker(buf, { mode = 'auto', maxSeconds = LIMITS.maxAnimatedSeconds, packName = '', publisher = '', emojis, packId, long = false } = {}) {
   const fmt = detectFormat(buf);
+  // «auto»: videos y GIF llenan todo el cuadro, centrados (así el sticker se ve grande en el chat); fotos y
+  // stickers se ven completos. «completo» (contain) deja el video entero con bordes transparentes.
+  if (mode === 'auto') mode = fmt === 'gif' || VIDEO_FORMATS.has(fmt) ? 'crop' : 'contain';
+  if (!MODES.includes(mode)) mode = 'contain';
   let result;
   if (fmt === 'webp') {
     result = isAnimatedWebp(buf) ? await animatedWebpToSticker(buf, mode) : await imageToStickerWebp(buf, { mode });

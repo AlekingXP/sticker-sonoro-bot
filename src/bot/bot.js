@@ -688,7 +688,7 @@ export class Bot {
    *  visualBuffer: imagen/GIF/vídeo/sticker · audioBuffer: audio o vídeo con sonido
    *  linkSha: si se da, se vincula ese sticker existente tal cual (no se recodifica).
    */
-  async makeSonoro({ visualBuffer, audioBuffer, linkSha = null, mode = 'contain', packName, publisher, long = false }) {
+  async makeSonoro({ visualBuffer, audioBuffer, linkSha = null, mode = 'auto', packName, publisher, long = false }) {
     const cfg = this.config;
     const audioSeconds = long ? Math.max(cfg.maxAudioSeconds, this.media.LONG?.seconds ?? 60) : cfg.maxAudioSeconds;
     const voice = await this.cpu(() =>
@@ -723,10 +723,10 @@ export class Bot {
     };
   }
 
-  async createSonoro(m, { visual, audio, name = null, mode = 'contain', long = false }) {
+  async createSonoro(m, { visual, audio, name = null, mode = 'auto', long = false }) {
     const cfg = this.config;
     await this.react(m, '⏳');
-    const linkExisting = visual.media.kind === 'sticker' && !!visual.media.fileSha256 && mode === 'contain';
+    const linkExisting = visual.media.kind === 'sticker' && !!visual.media.fileSha256 && (mode === 'auto' || mode === 'contain');
 
     if (linkExisting) {
       const existing = this.store.sound(visual.media.fileSha256);

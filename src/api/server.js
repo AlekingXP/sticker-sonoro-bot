@@ -66,7 +66,7 @@ function decodeBase64Media(value, field) {
 
 const MODES = new Set(['contain', 'crop', 'circle']);
 const pickMode = (mode) => {
-  if (mode === undefined) return 'contain';
+  if (mode === undefined) return 'auto';
   if (!MODES.has(mode)) throw new HttpError(400, '"mode" debe ser contain, crop o circle');
   return mode;
 };

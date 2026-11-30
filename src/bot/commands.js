@@ -16,7 +16,7 @@ const MODE_WORDS = {
 
 /** Extrae el modo (".s crop", ".s -c", ".s circulo") y deja el resto como texto. */
 export function parseModeArgs(args) {
-  let mode = 'contain';
+  let mode = 'auto'; // videos/GIF: llenan el cuadro; fotos: completas (media.createSticker)
   const rest = [];
   args.forEach((arg, i) => {
     const flag = arg.startsWith('-');

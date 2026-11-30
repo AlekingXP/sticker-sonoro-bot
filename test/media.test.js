@@ -132,3 +132,24 @@ test('modo largo: un video de 40 s cabe como sticker de hasta 60 s y 1 MB', asyn
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('un video horizontal llena todo el cuadro por defecto; «completo» lo deja entero con bordes', async () => {
+  const { mkdtemp, readFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const { runFfmpeg } = await import('../src/lib/ffmpeg.js');
+  const dir = await mkdtemp(path.join(tmpdir(), 'sabot-fill-'));
+  try {
+    const file = path.join(dir, 'ancho.mp4');
+    await runFfmpeg(['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=15:d=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file]);
+    const buf = await readFile(file);
+    const alphaTop = async (webp) => {
+      const { data, info } = await sharp(webp, { pages: 1 }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      return data[(8 * info.width + 256) * 4 + 3]; // un punto arriba al centro
+    };
+    assert.equal(await alphaTop((await createSticker(buf, {})).webp), 255, 'lleno: sin franja transparente arriba');
+    assert.equal(await alphaTop((await createSticker(buf, { mode: 'contain' })).webp), 0, 'completo: franja transparente');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
