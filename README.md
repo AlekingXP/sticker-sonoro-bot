@@ -51,7 +51,7 @@ Message
 | Permisos inexistentes | Solo el creador, un admin del grupo o el dueño pueden quitar un sonido o cambiar la reproducción automática |
 | Dependencias de procedencia dudosa (forks de Baileys con malware) | Solo paquetes oficiales y auditados, versiones fijas, scripts de instalación bloqueados y comprobación anti-forks (ver *Seguridad*) |
 | Sin forma de manejarlo desde fuera | **API de control remoto** con token, avisos firmados y eventos en vivo, para manejarlo desde tu panel (AlexRPJ) |
-| Sin pruebas | **74 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
+| Sin pruebas | **77 pruebas automáticas** (conversión real con ffmpeg, flujos completos con un WhatsApp simulado y la API) y un `npm run check` de diagnóstico |
 
 ---
 
@@ -63,7 +63,7 @@ Prefijos por defecto: `.` `!` `/` `#` (configurable).
 | Comando | Qué hace |
 |---|---|
 | `.s` | En el pie de una foto/GIF/vídeo, o respondiendo a uno → sticker |
-| `.s crop` · `.s circulo` | Recorte cuadrado inteligente · sticker redondo |
+| `.s completo` · `.s circulo` | Los videos y GIF **llenan todo el cuadro, centrados**, para que el sticker se vea grande en el chat; `completo` deja el video entero con bordes transparentes · sticker redondo |
 | `.s Mi pack\|Mi nombre` | Paquete y autor personalizados |
 | `.take Pack\|Autor` | Responde a un sticker para cambiarle paquete/autor (si era sonoro, **conserva el sonido**) |
 | `.toimg` | Sticker → imagen, o → vídeo si es animado |
@@ -75,6 +75,7 @@ Prefijos por defecto: `.` `!` `/` `#` (configurable).
 | `.sa` | Respondiendo a una **foto, GIF o sticker** → el bot te pide el audio (nota de voz, canción o vídeo) |
 | `.sa` | Respondiendo a un **audio** → el bot te pide la imagen |
 | `.sa nombre` · `.sa circulo` | Ponle nombre · hazlo redondo |
+| `.sa` (duración) | El video puede durar **lo que sea**: el sticker con sonido dura hasta **1 minuto** (`SA_MAX_SECONDS`, probado en iPhone). Si el video es más largo se recorta solo; si no cabe en 1 MB, prueba más corto (45 s, 30 s, 20 s…) y al final como sticker normal de 10 s: nunca se queda en error. `.sa corto` = 10 s con más calidad |
 | `.sonidos` | Lista los sonoros del chat. `.sonidos 3` reenvía el n.º 3 para guardarlo en favoritos |
 | `.quitarsonido` | Responde a un sticker para quitarle el audio |
 | `.autoaudio on/off` | Activa o desactiva que suenen solos en este chat (en grupos solo admins) |
@@ -168,12 +169,12 @@ docker compose logs -f      # para ver el QR o el código
 ```
 Los datos persisten en `./bot-data/`.
 
-### En un VPS como servicio (con Aleking al lado)
+### En un VPS como servicio
 ```bash
 sudo git clone https://github.com/AlekingXP/sticker-sonoro-bot /opt/sticker-bot
 sudo bash /opt/sticker-bot/deploy/instalar-vps.sh
 ```
-Instala ffmpeg y Node 22 (de nodejs.org, con su huella comprobada), crea el usuario `stickerbot`, guarda la sesión y los datos en `/var/lib/sticker-bot`, activa la API solo local con un token nuevo y deja el servicio `sticker-bot` encendido. Te pregunta tu número, el del bot y el enlace de tu canal. Si en el VPS está Aleking, le pasa el token para que Alex pueda publicar stickers en tu canal cuando se lo pidas por WhatsApp. El código para vincular sale en `sudo journalctl -u sticker-bot -f`.
+Instala ffmpeg y Node 22 (de nodejs.org, con su huella comprobada), crea el usuario `stickerbot`, guarda la sesión y los datos en `/var/lib/sticker-bot`, activa la API solo local con un token nuevo y deja el servicio `sticker-bot` encendido. Te pregunta tu número, el del bot y el enlace de tu canal. El código para vincular sale en `sudo journalctl -u sticker-bot -f`.
 
 ### Mantenerlo encendido sin Docker
 ```bash
@@ -213,7 +214,7 @@ Por seguridad la API viene **apagada**, escucha **solo en tu equipo**, exige un 
 | `OWNER_NUMBERS` | — | Dueños, separados por comas (solo dígitos con código de país) |
 | `PUBLIC_GROUPS` | `true` | En grupos cualquiera puede usar los comandos aunque `PUBLIC_MODE=false` |
 | `GROUP_GREETING` | `true` | Al entrar a un grupo por su link, saluda y explica cómo usarlo |
-| `SHARED_NUMBER` | `false` | `true` si el bot usa el mismo número que otro asistente (Alex): ignora lo que esa cuenta manda desde sus otros dispositivos |
+| `SHARED_NUMBER` | `false` | `true` si el bot usa el mismo número que otro asistente: ignora lo que esa cuenta manda desde sus otros dispositivos |
 | `CHANNEL` | — | Tu canal de WhatsApp para `.canal` (enlace o `…@newsletter`); el bot debe ser administrador |
 | `PAIRING_NUMBER` | — | Si se define, vincula con código en vez de QR |
 | `PREFIXES` | `.,!,/,#` | Prefijos de comando |

@@ -27,7 +27,7 @@ export function loadConfig(env = process.env) {
     pairingNumber: String(env.PAIRING_NUMBER || '').replace(/\D/g, ''),
     authDir: path.resolve(env.AUTH_DIR || 'auth'),
     dataDir: path.resolve(env.DATA_DIR || 'data'),
-    // true = el bot comparte número con otro asistente (p. ej. Alex/Aleking en WhatsApp Web): ignora lo que manda
+    // true = el bot comparte número con otro asistente (p. ej. uno en WhatsApp Web): ignora lo que manda
     // esa cuenta desde sus otros dispositivos, para no tomar sus respuestas como órdenes del dueño.
     sharedNumber: bool(env.SHARED_NUMBER, false),
     // En grupos, cualquiera puede usar los comandos del bot aunque PUBLIC_MODE sea false (los del dueño siguen siendo
@@ -43,7 +43,10 @@ export function loadConfig(env = process.env) {
     autoPlayDefault: bool(env.AUTO_PLAY_DEFAULT, true),
     maxStickerSeconds: clamp(num(env.MAX_STICKER_SECONDS, 10), 1, 10),
     maxAudioSeconds: clamp(num(env.MAX_AUDIO_SECONDS, 30), 1, 600),
-    maxDownloadMB: clamp(num(env.MAX_DOWNLOAD_MB, 50), 1, 500),
+    maxDownloadMB: clamp(num(env.MAX_DOWNLOAD_MB, 300), 1, 2000),
+    // Hasta cuántos segundos dura un sticker con sonido (.sa): video y audio. Si el video es más largo se recorta solo;
+    // si no cabe, se prueba más corto. 60 s está probado en iPhone; se puede subir para probar más.
+    soundStickerSeconds: clamp(num(env.SA_MAX_SECONDS, 60), 10, 300),
     pendingTimeoutSec: clamp(num(env.PENDING_TIMEOUT_SEC, 120), 15, 3600),
     playCooldownSec: clamp(num(env.PLAY_COOLDOWN_SEC, 3), 0, 3600),
     userCooldownSec: clamp(num(env.USER_COOLDOWN_SEC, 3), 0, 3600),

@@ -124,7 +124,7 @@ export class Bot {
     }
 
     // 4) En privado, foto/GIF/vídeo sin comando → sticker automático
-    // Con número compartido (Alex), solo contesta a sus comandos: una foto suelta es para Alex, no para el bot.
+    // Con número compartido, solo contesta a sus comandos: una foto suelta es para el otro asistente.
     if (!m.isGroup && !m.fromMe && !this.config.sharedNumber && this.config.autoStickerPrivate && ['image', 'gif', 'video'].includes(m.media?.kind)) {
       return this.#runCommand(this.commandIndex.get('s'), m, { name: 's', args: [], argText: '', auto: true });
     }
@@ -661,14 +661,14 @@ export class Bot {
           throw new UserError('Ese vídeo no tiene sonido 🔇 Envía otro audio (o *.cancelar*).');
         }
         this.clearPending(key);
-        await this.createSonoro(m, { visual: p.visual, audio: { media, buffer }, name: p.name, mode: p.mode });
+        await this.createSonoro(m, { visual: p.visual, audio: { media, buffer }, name: p.name, mode: p.mode, long: p.long });
         return true;
       }
       if (p.need === 'visual' && isVisual(media)) {
         await this.react(m, '⏳');
         const visual = { media, buffer: await this.download(media) };
         this.clearPending(key);
-        await this.createSonoro(m, { visual, audio: p.audio, name: p.name, mode: p.mode });
+        await this.createSonoro(m, { visual, audio: p.audio, name: p.name, mode: p.mode, long: p.long });
         return true;
       }
     } catch (err) {
@@ -688,17 +688,28 @@ export class Bot {
    *  visualBuffer: imagen/GIF/vídeo/sticker · audioBuffer: audio o vídeo con sonido
    *  linkSha: si se da, se vincula ese sticker existente tal cual (no se recodifica).
    */
-  async makeSonoro({ visualBuffer, audioBuffer, linkSha = null, mode = 'contain', packName, publisher }) {
+  async makeSonoro({ visualBuffer, audioBuffer, linkSha = null, mode = 'auto', packName, publisher, long = false }) {
     const cfg = this.config;
-    const voice = await this.cpu(() =>
-      this.media.toVoiceNote(audioBuffer, { maxSeconds: cfg.maxAudioSeconds, normalize: cfg.normalizeAudio, trimSilence: cfg.trimSilence })
-    );
-    if (linkSha) return { sha: linkSha, webp: visualBuffer || null, animated: null, voice, cut: false, linked: true };
+    let audioSeconds = long ? Math.max(cfg.maxAudioSeconds, cfg.soundStickerSeconds) : cfg.maxAudioSeconds;
+    const toVoice = () =>
+      this.cpu(() => this.media.toVoiceNote(audioBuffer, { maxSeconds: audioSeconds, normalize: cfg.normalizeAudio, trimSilence: cfg.trimSilence }));
+    if (linkSha) return { sha: linkSha, webp: visualBuffer || null, animated: null, voice: await toVoice(), cut: false, linked: true };
     const st = await this.cpu(() =>
-      this.media.createSticker(visualBuffer, { mode, maxSeconds: cfg.maxStickerSeconds, packName, publisher, emojis: ['🔊'] })
+      this.media.createSticker(visualBuffer, {
+        mode,
+        maxSeconds: long ? cfg.soundStickerSeconds : cfg.maxStickerSeconds,
+        packName,
+        publisher,
+        emojis: ['🔊'],
+        long
+      })
     );
+    // Si el audio sale del mismo video y el sticker quedó más corto (no cabía), el audio se corta igual, para que
+    // vayan juntos.
+    if (audioBuffer === visualBuffer && st.seconds) audioSeconds = Math.min(audioSeconds, Math.ceil(st.seconds));
+    const voice = await toVoice();
     this.store.bump('stickers');
-    return { sha: sha256b64(st.webp), webp: st.webp, animated: st.animated, voice, cut: !!st.cut, linked: false };
+    return { sha: sha256b64(st.webp), webp: st.webp, animated: st.animated, voice, cut: !!st.cut, seconds: st.seconds, linked: false };
   }
 
   /** Datos públicos de un sonoro (para la API y los eventos). */
@@ -715,10 +726,10 @@ export class Bot {
     };
   }
 
-  async createSonoro(m, { visual, audio, name = null, mode = 'contain' }) {
+  async createSonoro(m, { visual, audio, name = null, mode = 'auto', long = false }) {
     const cfg = this.config;
     await this.react(m, '⏳');
-    const linkExisting = visual.media.kind === 'sticker' && !!visual.media.fileSha256 && mode === 'contain';
+    const linkExisting = visual.media.kind === 'sticker' && !!visual.media.fileSha256 && (mode === 'auto' || mode === 'contain');
 
     if (linkExisting) {
       const existing = this.store.sound(visual.media.fileSha256);
@@ -733,6 +744,7 @@ export class Bot {
       audioBuffer: audio.buffer,
       linkSha: linkExisting ? visual.media.fileSha256 : null,
       mode,
+      long,
       ...this.packFor(m)
     });
     const { sha, webp, voice, cut } = made;
@@ -750,8 +762,10 @@ export class Bot {
     this.events.publish('sonoro.created', { ...this.sonoroInfo(sha), source: 'whatsapp', linked: made.linked });
 
     const notes = [];
-    if (cut) notes.push(`✂️ El vídeo se recortó a ${cfg.maxStickerSeconds}s (límite de WhatsApp).`);
-    if (voice.cut) notes.push(`✂️ El audio se recortó a ${cfg.maxAudioSeconds}s.`);
+    const maxV = long ? (cfg.soundStickerSeconds) : cfg.maxStickerSeconds;
+    const maxA = long ? Math.max(cfg.maxAudioSeconds, cfg.soundStickerSeconds) : cfg.maxAudioSeconds;
+    if (cut) notes.push(`✂️ El video era más largo: lo dejé en ${made.seconds ? Math.round(made.seconds) : maxV}s, el máximo que cabe.`);
+    if (voice.cut) notes.push(`✂️ El audio se recortó a ${maxA}s.`);
     if (!native && !this.autoPlayEnabled(m.chat)) notes.push(`ℹ️ La reproducción automática está apagada aquí (*${this.prefix}autoaudio on*).`);
     await this.reply(
       m,

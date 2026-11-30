@@ -66,7 +66,7 @@ function decodeBase64Media(value, field) {
 
 const MODES = new Set(['contain', 'crop', 'circle']);
 const pickMode = (mode) => {
-  if (mode === undefined) return 'contain';
+  if (mode === undefined) return 'auto';
   if (!MODES.has(mode)) throw new HttpError(400, '"mode" debe ser contain, crop o circle');
   return mode;
 };
@@ -274,7 +274,7 @@ export function createApiServer({ bot, state, logger }) {
         requireConnected();
         to = await resolveJid(body.to);
       }
-      const made = await bot.makeSonoro({ visualBuffer: media, audioBuffer: audio, linkSha: link ? sha256b64(media) : null, mode, ...packFromBody(body) });
+      const made = await bot.makeSonoro({ visualBuffer: media, audioBuffer: audio, linkSha: link ? sha256b64(media) : null, mode, long: body.short !== true, ...packFromBody(body) });
       await store.saveSound(made.sha, { ...made.voice, name, creator: 'api', chat: to || 'api', webp: made.webp });
       const info = bot.sonoroInfo(made.sha);
       events.publish('sonoro.created', { ...info, source: 'api', linked: made.linked });

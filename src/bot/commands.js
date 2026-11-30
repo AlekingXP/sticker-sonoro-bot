@@ -16,7 +16,7 @@ const MODE_WORDS = {
 
 /** Extrae el modo (".s crop", ".s -c", ".s circulo") y deja el resto como texto. */
 export function parseModeArgs(args) {
-  let mode = 'contain';
+  let mode = 'auto'; // videos/GIF: llenan el cuadro; fotos: completas (media.createSticker)
   const rest = [];
   args.forEach((arg, i) => {
     const flag = arg.startsWith('-');
@@ -73,7 +73,11 @@ export function buildCommands(bot) {
       heavy: true,
       description: 'Sticker sonoro (sticker + audio que suena al enviarlo)',
       async run({ m, args }) {
-        const { mode, rest } = parseModeArgs(args);
+        // Por defecto, el video que sea: hasta SA_MAX_SECONDS (60 s), recortado y comprimido solo. «corto» = 10 s
+        // con más calidad. («largo» se acepta y no cambia nada.)
+        const LEN_WORDS = ['largo', 'long', 'minuto', 'corto', 'short'];
+        const long = !args.some((a) => ['corto', 'short'].includes(fold(a)));
+        const { mode, rest } = parseModeArgs(args.filter((a) => !LEN_WORDS.includes(fold(a))));
         const name = rest.slice(0, 40) || null;
         const candidates = [m.media, m.quoted?.media].filter(Boolean);
         const visualMedia = candidates.find(isVisual) || null;
@@ -87,7 +91,8 @@ export function buildCommands(bot) {
               `1️⃣ Responde a un *vídeo con sonido* con *${p()}sa* → listo en un paso.`,
               `2️⃣ Responde a una *foto, GIF o sticker* con *${p()}sa* y después envía el *audio*.`,
               `3️⃣ Responde a un *audio/nota de voz* con *${p()}sa* y después envía la *imagen*.`,
-              `Opcional: _${p()}sa nombre_ · _${p()}sa circulo_ · _${p()}sa crop_`
+              `El video puede durar lo que sea: lo recorto a ${bot.config.soundStickerSeconds}s si hace falta.`,
+              `Opcional: _${p()}sa nombre_ · _${p()}sa circulo_ · _${p()}sa completo_ · _${p()}sa corto_ (10 s, más calidad)`
             ].join('\n')
           );
         }
@@ -99,15 +104,15 @@ export function buildCommands(bot) {
           audio = { media: visualMedia, buffer: visual.buffer };
         }
 
-        if (visual && audio) return bot.createSonoro(m, { visual, audio, name, mode });
+        if (visual && audio) return bot.createSonoro(m, { visual, audio, name, mode, long });
 
         const secs = bot.config.pendingTimeoutSec;
         if (visual) {
-          bot.startPending(m, { need: 'audio', visual, name, mode });
+          bot.startPending(m, { need: 'audio', visual, name, mode, long });
           await bot.react(m, '🎙️');
           return bot.reply(m, `🎙️ ¡Listo! Ahora *envía el audio* (nota de voz, canción o vídeo con sonido) en los próximos ${secs}s.\nEscribe *${p()}cancelar* para salir.`);
         }
-        bot.startPending(m, { need: 'visual', audio, name, mode });
+        bot.startPending(m, { need: 'visual', audio, name, mode, long });
         await bot.react(m, '🖼️');
         return bot.reply(m, `🖼️ ¡Tengo el audio! Ahora *envía la foto, GIF, vídeo o sticker* en los próximos ${secs}s.\nEscribe *${p()}cancelar* para salir.`);
       }
@@ -461,7 +466,7 @@ export function menuText(bot) {
     '',
     '*🖼️ Stickers*',
     `• *${p}s* — envía o responde a una foto, GIF o vídeo`,
-    `   _${p}s crop_ recorta · _${p}s circulo_ redondo · _${p}s Pack|Autor_`,
+    `   _${p}s completo_ deja el video entero · _${p}s circulo_ redondo · _${p}s Pack|Autor_`,
     `• *${p}take Pack|Autor* — cambia el paquete/autor de un sticker`,
     `• *${p}toimg* — sticker → imagen (o vídeo si es animado)`,
     '',
