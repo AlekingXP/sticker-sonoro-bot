@@ -79,7 +79,10 @@ export function buildCommands(bot) {
         const LEN_WORDS = ['largo', 'long', 'minuto', 'corto', 'short', 'todo', 'entero', 'all'];
         const long = !args.some((a) => ['corto', 'short'].includes(fold(a)));
         const whole = long && args.some((a) => ['todo', 'entero', 'all'].includes(fold(a)));
-        const { mode, rest } = parseModeArgs(args.filter((a) => !LEN_WORDS.includes(fold(a))));
+        // Un número («.sa todo 30», «.sa 20s») = duración máxima en segundos.
+        const secArg = args.find((a) => /^\d{1,3}s?$/i.test(a));
+        const seconds = secArg ? Math.max(3, Math.min(bot.config.soundStickerSeconds, Number.parseInt(secArg, 10))) : null;
+        const { mode, rest } = parseModeArgs(args.filter((a) => !LEN_WORDS.includes(fold(a)) && a !== secArg));
         const name = rest.slice(0, 40) || null;
         const candidates = [m.media, m.quoted?.media].filter(Boolean);
         const visualMedia = candidates.find(isVisual) || null;
@@ -94,7 +97,7 @@ export function buildCommands(bot) {
               `2️⃣ Responde a una *foto, GIF o sticker* con *${p()}sa* y después envía el *audio*.`,
               `3️⃣ Responde a un *audio/nota de voz* con *${p()}sa* y después envía la *imagen*.`,
               `El video puede durar lo que sea: lo recorto a ${bot.config.soundStickerSeconds}s si hace falta.`,
-              `Opcional: _${p()}sa nombre_ · _${p()}sa todo_ (el video entero, con menos calidad) · _${p()}sa circulo_ · _${p()}sa completo_ (sin recortar los lados) · _${p()}sa corto_ (10 s, más calidad)`
+              `Opcional: _${p()}sa nombre_ · _${p()}sa todo_ (el video entero, con menos calidad) · _${p()}sa circulo_ · _${p()}sa completo_ (sin recortar los lados) · _${p()}sa corto_ (10 s, más calidad) · _${p()}sa 20_ (máximo 20 s)`
             ].join('\n')
           );
         }
@@ -106,15 +109,15 @@ export function buildCommands(bot) {
           audio = { media: visualMedia, buffer: visual.buffer };
         }
 
-        if (visual && audio) return bot.createSonoro(m, { visual, audio, name, mode, long, whole });
+        if (visual && audio) return bot.createSonoro(m, { visual, audio, name, mode, long, whole, seconds });
 
         const secs = bot.config.pendingTimeoutSec;
         if (visual) {
-          bot.startPending(m, { need: 'audio', visual, name, mode, long, whole });
+          bot.startPending(m, { need: 'audio', visual, name, mode, long, whole, seconds });
           await bot.react(m, '🎙️');
           return bot.reply(m, `🎙️ ¡Listo! Ahora *envía el audio* (nota de voz, canción o vídeo con sonido) en los próximos ${secs}s.\nEscribe *${p()}cancelar* para salir.`);
         }
-        bot.startPending(m, { need: 'visual', audio, name, mode, long, whole });
+        bot.startPending(m, { need: 'visual', audio, name, mode, long, whole, seconds });
         await bot.react(m, '🖼️');
         return bot.reply(m, `🖼️ ¡Tengo el audio! Ahora *envía la foto, GIF, vídeo o sticker* en los próximos ${secs}s.\nEscribe *${p()}cancelar* para salir.`);
       }

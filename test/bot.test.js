@@ -558,3 +558,12 @@ test('el peso máximo del sticker con sonido es 1 MB aunque se pida más (el iPh
   await bot.handle(incoming({ chat: '5219990000000@s.whatsapp.net', user: OWNER, text: '.peso 3' }));
   assert.equal(bot.config.soundStickerKB, 1024, 'ya no hay .peso');
 });
+
+test('.sa con un número limita la duración y el aviso dice segundos y peso', async () => {
+  await bot.handle(incoming({ text: '.sa 5', quoted: video(fx.files['long_video.mp4']) }));
+  const note = sock.out().at(-1).content.text;
+  const m = note.match(/\((\d+)s · (\d+) KB\)/);
+  assert.ok(m, note);
+  assert.ok(Number(m[1]) <= 5, note);
+  assert.ok(Number(m[2]) <= 1024, note);
+});
