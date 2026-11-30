@@ -182,20 +182,24 @@ function fluidAttempts() {
     { quality: 32, detail: 512 },
     { quality: 24, detail: 448 },
     { quality: 18, detail: 384 },
-    { quality: 14, detail: 320 }
+    { quality: 14, detail: 320 },
+    { quality: 12, detail: 288, fps: 12 },
+    { quality: 10, detail: 256, fps: 12 }
   ];
-  const out = looks.map((l) => ({ fps: FLUID_FPS, inner: 512, ...l }));
+  const out = looks.map((l) => ({ fps: FLUID_FPS, inner: 512, denoise: true, ...l }));
   return out;
 }
 
-function videoFilterGraph({ fps, inner, mode, detail = null }) {
+function videoFilterGraph({ fps, inner, mode, detail = null, denoise = false }) {
   const S = LIMITS.size;
   // «detail»: se encoge a ese tamaño y se vuelve a agrandar (menos peso, mismo tamaño en pantalla).
   const soften = detail && detail < inner ? `,scale=${detail}:${detail}:force_original_aspect_ratio=decrease,scale=iw*${inner}/${detail}:ih*${inner}/${detail}:flags=bilinear` : '';
+  // Quita el ruido de cámara antes de comprimir (como el filtro de HandBrake): menos peso sin bajar la fluidez.
+  const clean = denoise ? ',hqdn3d=4:3:6:4' : '';
   const fit =
     mode === 'crop' || mode === 'circle'
-      ? `crop='min(iw,ih)':'min(iw,ih)',scale=${inner}:${inner}:flags=lanczos${soften}`
-      : `scale=${inner}:${inner}:force_original_aspect_ratio=decrease:flags=lanczos${soften}`;
+      ? `crop='min(iw,ih)':'min(iw,ih)',scale=${inner}:${inner}:flags=lanczos${clean}${soften}`
+      : `scale=${inner}:${inner}:force_original_aspect_ratio=decrease:flags=lanczos${clean}${soften}`;
   const pad = `pad=${S}:${S}:(ow-iw)/2:(oh-ih)/2:color=black@0`;
   if (mode === 'circle') {
     return `[0:v]fps=${fps},${fit},format=rgba[v];[1:v]format=gray,scale=${inner}:${inner}[m];[v][m]alphamerge,${pad}[out]`;
@@ -250,8 +254,8 @@ export async function videoFileToStickerWebp(file, dir, { mode = 'contain', maxS
       best = { look, perSecond };
       if (perSecond * full <= budget * 0.95) break;
     }
-    let seconds = Math.max(3, Math.min(full, Math.floor((budget * 0.92) / best.perSecond)));
-    for (let tries = 0; tries < 4 && seconds >= 3; tries++) {
+    let seconds = Math.max(2, Math.min(full, Math.floor((budget * 0.92) / best.perSecond)));
+    for (let tries = 0; tries < 5 && seconds >= 2; tries++) {
       const webp = await encode(best.look, seconds);
       if (webp.length <= budget) return done(webp, seconds);
       seconds = Math.floor(seconds * Math.min(0.9, (budget * 0.92) / webp.length));
