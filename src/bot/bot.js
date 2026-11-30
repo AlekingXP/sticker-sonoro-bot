@@ -766,7 +766,7 @@ export class Bot {
     const maxV = long ? (cfg.soundStickerSeconds) : cfg.maxStickerSeconds;
     const maxA = long ? Math.max(cfg.maxAudioSeconds, cfg.soundStickerSeconds) : cfg.maxAudioSeconds;
     if (cut) notes.push(`✂️ El video era más largo: lo dejé en ${made.seconds ? Math.round(made.seconds) : maxV}s, el máximo que cabe.`);
-    if (voice.cut) notes.push(`✂️ El audio se recortó a ${maxA}s.`);
+    if (voice.cut && !cut) notes.push(`✂️ El audio se recortó a ${Math.round(voice.seconds) || maxA}s.`);
     if (!native && !this.autoPlayEnabled(m.chat)) notes.push(`ℹ️ La reproducción automática está apagada aquí (*${this.prefix}autoaudio on*).`);
     await this.reply(
       m,

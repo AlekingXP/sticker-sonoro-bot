@@ -155,15 +155,20 @@ export async function imageToStickerWebp(buf, { mode = 'contain' } = {}) {
 /* ------------------------------------------------------------------ */
 
 // Escalera de calidad: se baja hasta que el archivo cabe en 500 KB.
+// El video siempre llena el cuadro (inner 512): para pesar menos se baja el detalle (encoger y volver a agrandar),
+// nunca el tamaño en pantalla; si no, se veía chiquito en el centro con bordes transparentes.
 const VIDEO_ATTEMPTS = [
   { fps: 15, quality: 70, inner: 512 },
   { fps: 15, quality: 50, inner: 512 },
   { fps: 12, quality: 40, inner: 512 },
-  { fps: 10, quality: 32, inner: 480 },
-  { fps: 10, quality: 25, inner: 420, seconds: 8 },
-  { fps: 8, quality: 20, inner: 360, seconds: 7 },
-  { fps: 8, quality: 15, inner: 300, seconds: 6 },
-  { fps: 6, quality: 10, inner: 256, seconds: 5 }
+  { fps: 12, quality: 32, inner: 512, detail: 448 },
+  { fps: 12, quality: 25, inner: 512, detail: 384, seconds: 8 },
+  { fps: 10, quality: 20, inner: 512, detail: 320, seconds: 7 },
+  { fps: 10, quality: 15, inner: 512, detail: 256, seconds: 6 },
+  { fps: 8, quality: 10, inner: 512, detail: 224, seconds: 5 },
+  { fps: 8, quality: 6, inner: 512, detail: 160, seconds: 4 },
+  { fps: 6, quality: 4, inner: 512, detail: 128, seconds: 3 },
+  { fps: 5, quality: 2, inner: 512, detail: 96, seconds: 2 }
 ];
 
 // Stickers con sonido (.sa): SIEMPRE fluidos (15 cuadros por segundo). Para caber en el peso máximo primero se baja

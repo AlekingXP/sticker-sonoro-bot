@@ -547,5 +547,8 @@ test('.sa hace sticker del video que sea: 12 s quedan enteros; «corto» lo deja
   assert.ok(!/recorté|lo dejé en/.test(sock.out().at(-1).content.text), 'sin recorte');
   const mark = sock.sent.length;
   await bot.handle(incoming({ text: '.sa corto', quoted: video(fx.files['long_video.mp4']) }));
-  assert.match(sock.out(mark).at(-1).content.text, /lo dejé en 10s/);
+  const note = sock.out(mark).at(-1).content.text;
+  const secs = Number(note.match(/lo dejé en (\d+)s/)?.[1]);
+  assert.ok(secs > 0 && secs <= 10, note);
+  assert.ok(!/audio se recortó/.test(note), 'un solo aviso de recorte');
 });

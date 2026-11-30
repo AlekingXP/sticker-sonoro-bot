@@ -164,3 +164,29 @@ test('un video horizontal llena todo el cuadro por defecto; «completo» lo deja
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('el sticker nunca se encoge: aunque haya que comprimir mucho, el video llena el cuadro', async () => {
+  const { mkdtemp, readFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const { runFfmpeg } = await import('../src/lib/ffmpeg.js');
+  const dir = await mkdtemp(path.join(tmpdir(), 'sabot-big-'));
+  const box = async (webp) => {
+    const { data, info } = await sharp(webp, { pages: 1 }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    let min = 999;
+    let max = 0;
+    for (let x = 0; x < info.width; x++) if (data[(256 * info.width + x) * 4 + 3] > 10) ((min = Math.min(min, x)), (max = Math.max(max, x)));
+    return max - min + 1;
+  };
+  try {
+    const file = path.join(dir, 'ruido.mp4');
+    await runFfmpeg(['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'nullsrc=s=720x1280:r=30:d=12,geq=random(1)*255:random(1)*255:random(1)*255', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', file]);
+    const buf = await readFile(file);
+    const normal = await createSticker(buf, {});
+    assert.equal(await box(normal.webp), 512, 'sticker normal, muy comprimido, sigue llenando el cuadro');
+    const sound = await createSticker(buf, { long: true, maxSeconds: 60, maxBytes: 1024 * 1024 });
+    assert.equal(await box(sound.webp), 512, 'sticker con sonido también');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
