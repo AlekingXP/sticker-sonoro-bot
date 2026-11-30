@@ -701,7 +701,8 @@ export class Bot {
         packName,
         publisher,
         emojis: ['🔊'],
-        long
+        long,
+        maxBytes: cfg.soundStickerKB * 1024
       })
     );
     // Si el audio sale del mismo video y el sticker quedó más corto (no cabía), el audio se corta igual, para que

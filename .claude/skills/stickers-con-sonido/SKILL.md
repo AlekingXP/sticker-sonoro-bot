@@ -15,6 +15,7 @@ Bot de Node 20+ con Baileys 7 y ffmpeg. En un VPS vive en `/opt/sticker-bot` com
 | Comando | Quién | Qué hace |
 |---|---|---|
 | `.sa [nombre]` | todos* | Video con sonido → sticker con sonido. Foto/GIF/sticker → pide el audio; audio → pide la imagen |
+| `.peso [MB]` | dueño | Peso máximo del sticker con sonido (más peso = más tiempo fluido) |
 | `.sa corto [nombre]` | todos* | 10 s con más calidad (por defecto `.sa` acepta el video que sea y lo deja de hasta 60 s) |
 | `.s [crop/circulo] [Pack\|Autor]` | todos* | Foto/GIF/video → sticker 512×512 |
 | `.sonidos [n]` | todos* | Lista los sonoros; `.sonidos 3` manda el 3 |
@@ -58,12 +59,14 @@ Trucos:
 - Se manda con `sock.relayMessage(jid, mensaje, { messageId })` y se guarda en `sentCache` para reintentos.
 - Si falla, sale el clásico (sticker + nota de voz). En canales siempre el clásico.
 
-## Duración
+## Duración y fluidez
 
-- `.sa` acepta el video que sea (descarga hasta `MAX_DOWNLOAD_MB`=300). El sticker con sonido dura hasta `SA_MAX_SECONDS` (60 s, **probado en iPhone**): escalera `LONG_ATTEMPTS` (menos fps y resolución, hasta 1 MB; los reales pesan ~790 KB), con escalones de 45, 30 y 20 s; si ni así cabe, se hace como sticker normal (`VIDEO_ATTEMPTS`, 10 s / 500 KB). Nunca falla por tamaño.
-- Si el audio sale del mismo video y el sticker quedó más corto, el audio se corta igual.
-- Peor caso medido: 2 min de puro ruido → 45 s, 328 KB, ~66 s de proceso. Un video normal de 60 s: ~860 KB en ~12 s.
-- `.s` (sin sonido) sigue en 10 s / 500 KB (estándar de los stickers animados).
+- `.sa` acepta el video que sea (descarga hasta `MAX_DOWNLOAD_MB`=300) y dura hasta `SA_MAX_SECONDS` (60 s, probado en iPhone).
+- **Siempre fluido (15 cuadros/s):** se ve trabado cuando bajan los cuadros por segundo, no por la calidad. Para caber en `SA_MAX_KB` (1 MB por defecto; `.peso` lo cambia sin terminal) baja calidad y detalle (encoge y vuelve a agrandar a 512) y, si no alcanza, acorta. Cada «look» se mide con 6 s de muestra y se calcula la duración que cabe.
+- Medido: un video normal de 60 s → con 1 MB ~20-23 s fluido (~40 s de proceso); con 3 MB ~50 s fluido. Fluido 60 s a 512 pesa 2-3 MB: el WebP animado no comprime mejor.
+- Pendiente: confirmar en el iPhone si WhatsApp acepta stickers con sonido de 3 MB (`.peso 3`).
+- Si nada cabe, sticker normal de 10 s. El audio del mismo video se corta igual que el sticker.
+- `.s` (sin sonido) sigue en 10 s / 500 KB.
 
 ## Si WhatsApp cambia el formato
 

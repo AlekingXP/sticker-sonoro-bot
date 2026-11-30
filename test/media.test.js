@@ -109,25 +109,36 @@ test('computeWaveform normaliza a 0–100', () => {
   assert.deepEqual(Array.from(computeWaveform(Buffer.alloc(0))), new Array(64).fill(0));
 });
 
-test('modo largo: un video de 40 s cabe como sticker de hasta 60 s y 1 MB', async () => {
+test('sticker con sonido: siempre fluido (15 cuadros/s); con poco peso se acorta, con más peso queda entero', async () => {
   const { mkdtemp, readFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const path = await import('node:path');
   const { runFfmpeg } = await import('../src/lib/ffmpeg.js');
-  const { createSticker, LONG, LIMITS } = await import('../src/lib/media.js');
+  const { createSticker, LIMITS } = await import('../src/lib/media.js');
   const { getWebpInfo } = await import('../src/lib/webp.js');
   const dir = await mkdtemp(path.join(tmpdir(), 'sabot-long-'));
+  const fps = async (webp) => {
+    const meta = await sharp(webp, { animated: true }).metadata();
+    const d = (meta.delay || []).slice(1, -1);
+    return 1000 / (d.reduce((a, b) => a + b, 0) / d.length);
+  };
   try {
     const file = path.join(dir, 'largo.mp4');
     await runFfmpeg(['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=480x360:r=25:d=40', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file]);
     const buf = await readFile(file);
     const normal = await createSticker(buf, {});
     assert.equal(normal.cut, true, 'sin modo largo se corta a 10 s');
-    const st = await createSticker(buf, { long: true, maxSeconds: LONG.seconds });
-    assert.ok(st.animated);
-    assert.ok(st.webp.length <= LONG.bytes, `pesa ${st.webp.length}`);
-    assert.equal(getWebpInfo(st.webp).width, LIMITS.size);
-    assert.ok(!st.cut || st.seconds >= 30, 'conserva al menos 30 s');
+
+    const light = await createSticker(buf, { long: true, maxSeconds: 60, maxBytes: 1024 * 1024 });
+    assert.ok(light.webp.length <= 1024 * 1024, `pesa ${light.webp.length}`);
+    assert.equal(getWebpInfo(light.webp).width, LIMITS.size);
+    assert.ok((await fps(light.webp)) >= 14, 'fluido');
+
+    const heavy = await createSticker(buf, { long: true, maxSeconds: 60, maxBytes: 6 * 1024 * 1024 });
+    assert.equal(heavy.cut, false, 'con más peso queda entero');
+    assert.ok(heavy.seconds >= 39);
+    assert.ok((await fps(heavy.webp)) >= 14, 'fluido');
+    assert.ok(heavy.seconds >= light.seconds);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

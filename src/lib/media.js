@@ -166,27 +166,31 @@ const VIDEO_ATTEMPTS = [
   { fps: 6, quality: 10, inner: 256, seconds: 5 }
 ];
 
-// Modo largo (en prueba, `.sa largo`): hasta 60 s con menos cuadros por segundo y menos resolución, hasta 1 MB.
-// Los stickers con sonido que hace WhatsApp pesan ~800 KB, así que para esos el límite de 500 KB no aplica igual.
+// Stickers con sonido (.sa): SIEMPRE fluidos (15 cuadros por segundo). Para caber en el peso máximo primero se baja
+// la calidad y el detalle (se encoge y se vuelve a agrandar a 512: se ve más suave, pero del mismo tamaño), y si aun
+// así no cabe, se acorta el sticker en vez de quitarle cuadros. El peso lo pone quien llama (SA_MAX_KB / .peso).
 export const LONG = Object.freeze({ seconds: 60, maxSeconds: 300, bytes: 1024 * 1024 });
-const LONG_ATTEMPTS = [
-  { fps: 10, quality: 45, inner: 448 },
-  { fps: 8, quality: 35, inner: 384 },
-  { fps: 6, quality: 28, inner: 320 },
-  { fps: 5, quality: 20, inner: 288 },
-  { fps: 4, quality: 14, inner: 256 },
-  { fps: 3, quality: 10, inner: 224 },
-  { fps: 3, quality: 6, inner: 192, seconds: 45 },
-  { fps: 2, quality: 5, inner: 192, seconds: 30 },
-  { fps: 2, quality: 5, inner: 160, seconds: 20 }
-];
+const FLUID_FPS = 15;
+function fluidAttempts() {
+  const looks = [
+    { quality: 45, detail: 512 },
+    { quality: 32, detail: 512 },
+    { quality: 24, detail: 448 },
+    { quality: 18, detail: 384 },
+    { quality: 14, detail: 320 }
+  ];
+  const out = looks.map((l) => ({ fps: FLUID_FPS, inner: 512, ...l }));
+  return out;
+}
 
-function videoFilterGraph({ fps, inner, mode }) {
+function videoFilterGraph({ fps, inner, mode, detail = null }) {
   const S = LIMITS.size;
+  // «detail»: se encoge a ese tamaño y se vuelve a agrandar (menos peso, mismo tamaño en pantalla).
+  const soften = detail && detail < inner ? `,scale=${detail}:${detail}:force_original_aspect_ratio=decrease,scale=iw*${inner}/${detail}:ih*${inner}/${detail}:flags=bilinear` : '';
   const fit =
     mode === 'crop' || mode === 'circle'
-      ? `crop='min(iw,ih)':'min(iw,ih)',scale=${inner}:${inner}:flags=lanczos`
-      : `scale=${inner}:${inner}:force_original_aspect_ratio=decrease:flags=lanczos`;
+      ? `crop='min(iw,ih)':'min(iw,ih)',scale=${inner}:${inner}:flags=lanczos${soften}`
+      : `scale=${inner}:${inner}:force_original_aspect_ratio=decrease:flags=lanczos${soften}`;
   const pad = `pad=${S}:${S}:(ow-iw)/2:(oh-ih)/2:color=black@0`;
   if (mode === 'circle') {
     return `[0:v]fps=${fps},${fit},format=rgba[v];[1:v]format=gray,scale=${inner}:${inner}[m];[v][m]alphamerge,${pad}[out]`;
@@ -194,20 +198,16 @@ function videoFilterGraph({ fps, inner, mode }) {
   return `[0:v]fps=${fps},${fit},format=rgba,${pad}[out]`;
 }
 
-export async function videoFileToStickerWebp(file, dir, { mode = 'contain', maxSeconds = LIMITS.maxAnimatedSeconds, duration = null, long = false } = {}) {
-  const budget = (long ? LONG.bytes : LIMITS.animatedBytes) - LIMITS.exifMargin;
+export async function videoFileToStickerWebp(file, dir, { mode = 'contain', maxSeconds = LIMITS.maxAnimatedSeconds, duration = null, long = false, maxBytes = null } = {}) {
+  const budget = (long ? maxBytes || LONG.bytes : LIMITS.animatedBytes) - LIMITS.exifMargin;
   const limitSeconds = Math.min(maxSeconds, long ? LONG.maxSeconds : LIMITS.maxAnimatedSeconds);
-  const attempts = long ? LONG_ATTEMPTS : VIDEO_ATTEMPTS;
   const out = path.join(dir, 'sticker.webp');
   let maskFile = null;
   if (mode === 'circle') {
     maskFile = path.join(dir, 'mask.png');
     await writeFile(maskFile, await circleMaskPng(LIMITS.size, { rgba: false }));
   }
-  let smallest = null;
-  for (let i = 0; i < attempts.length; i++) {
-    const attempt = attempts[i];
-    const seconds = Math.min(limitSeconds, attempt.seconds ?? limitSeconds);
+  const encode = async (attempt, seconds) => {
     const args = ['-y', '-t', String(seconds), '-i', file];
     if (maskFile) args.push('-i', maskFile);
     args.push(
@@ -222,20 +222,49 @@ export async function videoFileToStickerWebp(file, dir, { mode = 'contain', maxS
       '-f', 'webp',
       out
     );
-    await runFfmpeg(args);
-    const webp = await readFile(out);
-    if (!smallest || webp.length < smallest.length) smallest = webp;
-    if (webp.length <= budget) {
-      const cut = duration != null && duration > seconds + 0.25;
-      return { webp, animated: true, cut, seconds: Math.min(seconds, duration ?? seconds) };
-    }
-    // Si quedó muy lejos del límite, saltamos un escalón para ahorrar tiempo.
-    if (webp.length > budget * 2.2 && i < attempts.length - 2) i++;
-  }
-  // En modo largo nunca se queda en error: si ni así cabe, se hace como un sticker normal (10 s, 500 KB).
+    await runFfmpeg(args, { timeoutMs: 120_000 + seconds * 6000 });
+    return readFile(out);
+  };
+  const done = (webp, seconds) => ({
+    webp,
+    animated: true,
+    cut: duration != null && duration > seconds + 0.25,
+    seconds: Math.min(seconds, duration ?? seconds)
+  });
+
   if (long) {
+    // Fluido siempre: misma cantidad de cuadros por segundo; se baja calidad/detalle y, si no alcanza, se acorta.
+    // Para no tardar, cada «look» se mide con un pedacito de 6 s y se calcula cuánto pesaría completo (el peso crece
+    // casi parejo con la duración); solo se codifica completo lo que debería caber.
+    const full = Math.min(limitSeconds, duration ?? limitSeconds);
+    const sample = Math.min(6, full);
+    const looks = fluidAttempts();
+    let best = null; // { look, perSecond }
+    for (const look of looks) {
+      const perSecond = (await encode(look, sample)).length / sample;
+      best = { look, perSecond };
+      if (perSecond * full <= budget * 0.95) break;
+    }
+    let seconds = Math.max(3, Math.min(full, Math.floor((budget * 0.92) / best.perSecond)));
+    for (let tries = 0; tries < 4 && seconds >= 3; tries++) {
+      const webp = await encode(best.look, seconds);
+      if (webp.length <= budget) return done(webp, seconds);
+      seconds = Math.floor(seconds * Math.min(0.9, (budget * 0.92) / webp.length));
+    }
+    // Nunca se queda en error: si ni así cabe, se hace como un sticker normal (10 s, 500 KB).
     const short = await videoFileToStickerWebp(file, dir, { mode, maxSeconds: LIMITS.maxAnimatedSeconds, duration, long: false });
     return { ...short, cut: duration != null ? duration > short.seconds + 0.25 : short.cut };
+  }
+
+  let smallest = null;
+  for (let i = 0; i < VIDEO_ATTEMPTS.length; i++) {
+    const attempt = VIDEO_ATTEMPTS[i];
+    const seconds = Math.min(limitSeconds, attempt.seconds ?? limitSeconds);
+    const webp = await encode(attempt, seconds);
+    if (!smallest || webp.length < smallest.length) smallest = webp;
+    if (webp.length <= budget) return done(webp, seconds);
+    // Si quedó muy lejos del límite, saltamos un escalón para ahorrar tiempo.
+    if (webp.length > budget * 2.2 && i < VIDEO_ATTEMPTS.length - 2) i++;
   }
   throw new UserError(`No logré comprimir el vídeo por debajo de ${(budget / 1024 + 2) | 0} KB (mínimo ${(smallest.length / 1024) | 0} KB). Prueba con un clip más corto o más simple.`);
 }
@@ -271,7 +300,7 @@ async function animatedWebpToSticker(buf, mode) {
  * Crea un sticker listo para enviar a partir de cualquier imagen, GIF, vídeo o sticker.
  * @returns {Promise<{webp: Buffer, animated: boolean, cut?: boolean}>}
  */
-export async function createSticker(buf, { mode = 'auto', maxSeconds = LIMITS.maxAnimatedSeconds, packName = '', publisher = '', emojis, packId, long = false } = {}) {
+export async function createSticker(buf, { mode = 'auto', maxSeconds = LIMITS.maxAnimatedSeconds, packName = '', publisher = '', emojis, packId, long = false, maxBytes = null } = {}) {
   const fmt = detectFormat(buf);
   // «auto»: videos y GIF llenan todo el cuadro, centrados (así el sticker se ve grande en el chat); fotos y
   // stickers se ven completos. «completo» (contain) deja el video entero con bordes transparentes.
@@ -282,15 +311,15 @@ export async function createSticker(buf, { mode = 'auto', maxSeconds = LIMITS.ma
     result = isAnimatedWebp(buf) ? await animatedWebpToSticker(buf, mode) : await imageToStickerWebp(buf, { mode });
   } else if (fmt === 'gif') {
     const meta = await sharp(buf, { animated: true }).metadata().catch(() => ({ pages: 1 }));
-    result = (meta.pages || 1) > 1 ? await mediaToAnimated(buf, { mode, maxSeconds, long }) : await imageToStickerWebp(buf, { mode });
+    result = (meta.pages || 1) > 1 ? await mediaToAnimated(buf, { mode, maxSeconds, long, maxBytes }) : await imageToStickerWebp(buf, { mode });
   } else if (IMAGE_FORMATS.has(fmt)) {
     result = await imageToStickerWebp(buf, { mode });
   } else if (VIDEO_FORMATS.has(fmt)) {
-    result = await mediaToAnimated(buf, { mode, maxSeconds, long });
+    result = await mediaToAnimated(buf, { mode, maxSeconds, long, maxBytes });
   } else {
     // Formato desconocido: probamos como imagen y luego como vídeo.
     const isImage = await sharp(buf, { failOn: 'none' }).metadata().then(() => true, () => false);
-    result = isImage ? await imageToStickerWebp(buf, { mode }) : await mediaToAnimated(buf, { mode, maxSeconds, long });
+    result = isImage ? await imageToStickerWebp(buf, { mode }) : await mediaToAnimated(buf, { mode, maxSeconds, long, maxBytes });
   }
   const webp = addStickerMetadata(result.webp, { packName, publisher, emojis, packId });
   return { ...result, webp };
