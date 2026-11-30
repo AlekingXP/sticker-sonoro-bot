@@ -15,7 +15,7 @@ Bot de Node 20+ con Baileys 7 y ffmpeg. En un VPS vive en `/opt/sticker-bot` com
 | Comando | Quién | Qué hace |
 |---|---|---|
 | `.sa [nombre]` | todos* | Video con sonido → sticker con sonido. Foto/GIF/sticker → pide el audio; audio → pide la imagen |
-| `.peso [MB]` | dueño | Peso máximo del sticker con sonido (más peso = más tiempo fluido) |
+| `.sa todo [nombre]` | todos* | El video entero en 1 MB bajando calidad, detalle y al final cuadros/s (`wholeAttempts`) |
 | `.sa corto [nombre]` | todos* | 10 s con más calidad (por defecto `.sa` acepta el video que sea y lo deja de hasta 60 s) |
 | `.s [crop/circulo] [Pack\|Autor]` | todos* | Foto/GIF/video → sticker 512×512 |
 | `.sonidos [n]` | todos* | Lista los sonoros; `.sonidos 3` manda el 3 |
@@ -59,14 +59,15 @@ Trucos:
 - Se manda con `sock.relayMessage(jid, mensaje, { messageId })` y se guarda en `sentCache` para reintentos.
 - Si falla, sale el clásico (sticker + nota de voz). En canales siempre el clásico.
 
-## Duración y fluidez
+## Duración, fluidez y peso
 
-- `.sa` acepta el video que sea (descarga hasta `MAX_DOWNLOAD_MB`=300) y dura hasta `SA_MAX_SECONDS` (60 s, probado en iPhone).
-- **Siempre fluido (15 cuadros/s):** se ve trabado cuando bajan los cuadros por segundo, no por la calidad. Para caber en `SA_MAX_KB` (1 MB por defecto; `.peso` lo cambia sin terminal) baja calidad y detalle (encoge y vuelve a agrandar a 512) y, si no alcanza, acorta. Cada «look» se mide con 6 s de muestra y se calcula la duración que cabe.
-- Medido: un video normal de 60 s → con 1 MB ~20-23 s fluido (~40 s de proceso); con 3 MB ~50 s fluido. Fluido 60 s a 512 pesa 2-3 MB: el WebP animado no comprime mejor.
-- Pendiente: confirmar en el iPhone si WhatsApp acepta stickers con sonido de 3 MB (`.peso 3`).
-- Si nada cabe, sticker normal de 10 s. El audio del mismo video se corta igual que el sticker.
-- `.s` (sin sonido) sigue en 10 s / 500 KB.
+- `.sa` acepta el video que sea (descarga hasta `MAX_DOWNLOAD_MB`=300) y dura hasta `SA_MAX_SECONDS` (60 s).
+- **Peso máximo 1 MB, fijo** (`SA_MAX_KB` no pasa de 1024): con 3 MB llega y suena, pero el iPhone no deja reenviarlo desde favoritos («This sticker is no longer available»); probado 1 MB sí, 1.5 MB no.
+- **Fluido:** se ve trabado cuando bajan los cuadros por segundo. `.sa` mantiene 12-15 cuadros/s: baja calidad y detalle (encoger y volver a agrandar a 512, filtro de ruido hqdn3d) y, si no alcanza, acorta. Cada look se mide con 6 s de muestra.
+- **`.sa todo`:** el video entero; tras los looks fluidos sigue bajando detalle, calidad y cuadros/s (hasta 4) y elige el primero que quepa entero.
+- Medido (1 MB): video pesado de 32 s → `.sa` 25 s a 12 c/s, `.sa todo` 32 s a 10 c/s; video de 60 s → `.sa` 38 s, `.sa todo` 60 s a 8 c/s. ~40 s de proceso.
+- **Nunca se encoge:** el video siempre ocupa los 512×512 (antes se achicaba y se veía chiquito con la bocina afuera).
+- `.s` (sin sonido) sigue en 10 s / 500 KB. HandBrake no sirve: comprime con códecs de video y WhatsApp solo acepta WebP.
 
 ## Si WhatsApp cambia el formato
 

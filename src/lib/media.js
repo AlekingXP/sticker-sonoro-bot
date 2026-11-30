@@ -173,7 +173,8 @@ const VIDEO_ATTEMPTS = [
 
 // Stickers con sonido (.sa): SIEMPRE fluidos (15 cuadros por segundo). Para caber en el peso máximo primero se baja
 // la calidad y el detalle (se encoge y se vuelve a agrandar a 512: se ve más suave, pero del mismo tamaño), y si aun
-// así no cabe, se acorta el sticker en vez de quitarle cuadros. El peso lo pone quien llama (SA_MAX_KB / .peso).
+// así no cabe, se acorta el sticker en vez de quitarle cuadros. Peso máximo: 1 MB (con más, el iPhone no deja
+// reenviarlo desde favoritos).
 export const LONG = Object.freeze({ seconds: 60, maxSeconds: 300, bytes: 1024 * 1024 });
 const FLUID_FPS = 15;
 function fluidAttempts() {
@@ -188,6 +189,22 @@ function fluidAttempts() {
   ];
   const out = looks.map((l) => ({ fps: FLUID_FPS, inner: 512, denoise: true, ...l }));
   return out;
+}
+
+// «.sa todo»: el video COMPLETO en 1 MB. Después de los looks fluidos, se sigue bajando detalle, calidad y al final
+// cuadros por segundo, hasta que quepa entero. Se elige el primero (el de mejor calidad) que quepa.
+function wholeAttempts() {
+  const extra = [
+    { fps: 12, quality: 8, detail: 224 },
+    { fps: 10, quality: 7, detail: 192 },
+    { fps: 10, quality: 5, detail: 160 },
+    { fps: 8, quality: 4, detail: 144 },
+    { fps: 8, quality: 3, detail: 128 },
+    { fps: 6, quality: 2, detail: 112 },
+    { fps: 5, quality: 1, detail: 96 },
+    { fps: 4, quality: 0, detail: 80 }
+  ];
+  return [...fluidAttempts(), ...extra.map((l) => ({ inner: 512, denoise: true, ...l }))];
 }
 
 function videoFilterGraph({ fps, inner, mode, detail = null, denoise = false }) {
@@ -207,7 +224,7 @@ function videoFilterGraph({ fps, inner, mode, detail = null, denoise = false }) 
   return `[0:v]fps=${fps},${fit},format=rgba,${pad}[out]`;
 }
 
-export async function videoFileToStickerWebp(file, dir, { mode = 'contain', maxSeconds = LIMITS.maxAnimatedSeconds, duration = null, long = false, maxBytes = null } = {}) {
+export async function videoFileToStickerWebp(file, dir, { mode = 'contain', maxSeconds = LIMITS.maxAnimatedSeconds, duration = null, long = false, maxBytes = null, whole = false } = {}) {
   const budget = (long ? maxBytes || LONG.bytes : LIMITS.animatedBytes) - LIMITS.exifMargin;
   const limitSeconds = Math.min(maxSeconds, long ? LONG.maxSeconds : LIMITS.maxAnimatedSeconds);
   const out = path.join(dir, 'sticker.webp');
@@ -247,12 +264,19 @@ export async function videoFileToStickerWebp(file, dir, { mode = 'contain', maxS
     // casi parejo con la duración); solo se codifica completo lo que debería caber.
     const full = Math.min(limitSeconds, duration ?? limitSeconds);
     const sample = Math.min(6, full);
-    const looks = fluidAttempts();
+    const looks = whole ? wholeAttempts() : fluidAttempts();
     let best = null; // { look, perSecond }
-    for (const look of looks) {
-      const perSecond = (await encode(look, sample)).length / sample;
-      best = { look, perSecond };
-      if (perSecond * full <= budget * 0.95) break;
+    for (let i = 0; i < looks.length; i++) {
+      const perSecond = (await encode(looks[i], sample)).length / sample;
+      best = { look: looks[i], perSecond };
+      if (perSecond * full <= budget * 0.95) {
+        // Debería caber entero: se confirma con el video completo (si no, se sigue bajando).
+        if (!whole) break;
+        const webp = await encode(looks[i], full);
+        if (webp.length <= budget) return done(webp, full);
+      } else if (perSecond * full > budget * 3 && i < looks.length - 2) {
+        i++; // muy lejos: salta un escalón para no tardar
+      }
     }
     let seconds = Math.max(2, Math.min(full, Math.floor((budget * 0.92) / best.perSecond)));
     for (let tries = 0; tries < 5 && seconds >= 2; tries++) {
@@ -309,7 +333,7 @@ async function animatedWebpToSticker(buf, mode) {
  * Crea un sticker listo para enviar a partir de cualquier imagen, GIF, vídeo o sticker.
  * @returns {Promise<{webp: Buffer, animated: boolean, cut?: boolean}>}
  */
-export async function createSticker(buf, { mode = 'auto', maxSeconds = LIMITS.maxAnimatedSeconds, packName = '', publisher = '', emojis, packId, long = false, maxBytes = null } = {}) {
+export async function createSticker(buf, { mode = 'auto', maxSeconds = LIMITS.maxAnimatedSeconds, packName = '', publisher = '', emojis, packId, long = false, maxBytes = null, whole = false } = {}) {
   const fmt = detectFormat(buf);
   // «auto»: videos y GIF llenan todo el cuadro, centrados (así el sticker se ve grande en el chat); fotos y
   // stickers se ven completos. «completo» (contain) deja el video entero con bordes transparentes.
@@ -320,15 +344,15 @@ export async function createSticker(buf, { mode = 'auto', maxSeconds = LIMITS.ma
     result = isAnimatedWebp(buf) ? await animatedWebpToSticker(buf, mode) : await imageToStickerWebp(buf, { mode });
   } else if (fmt === 'gif') {
     const meta = await sharp(buf, { animated: true }).metadata().catch(() => ({ pages: 1 }));
-    result = (meta.pages || 1) > 1 ? await mediaToAnimated(buf, { mode, maxSeconds, long, maxBytes }) : await imageToStickerWebp(buf, { mode });
+    result = (meta.pages || 1) > 1 ? await mediaToAnimated(buf, { mode, maxSeconds, long, maxBytes, whole }) : await imageToStickerWebp(buf, { mode });
   } else if (IMAGE_FORMATS.has(fmt)) {
     result = await imageToStickerWebp(buf, { mode });
   } else if (VIDEO_FORMATS.has(fmt)) {
-    result = await mediaToAnimated(buf, { mode, maxSeconds, long, maxBytes });
+    result = await mediaToAnimated(buf, { mode, maxSeconds, long, maxBytes, whole });
   } else {
     // Formato desconocido: probamos como imagen y luego como vídeo.
     const isImage = await sharp(buf, { failOn: 'none' }).metadata().then(() => true, () => false);
-    result = isImage ? await imageToStickerWebp(buf, { mode }) : await mediaToAnimated(buf, { mode, maxSeconds, long, maxBytes });
+    result = isImage ? await imageToStickerWebp(buf, { mode }) : await mediaToAnimated(buf, { mode, maxSeconds, long, maxBytes, whole });
   }
   const webp = addStickerMetadata(result.webp, { packName, publisher, emojis, packId });
   return { ...result, webp };

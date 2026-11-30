@@ -48,9 +48,9 @@ export function loadConfig(env = process.env) {
     // si no cabe, se prueba más corto. 60 s está probado en iPhone; se puede subir para probar más.
     soundStickerSeconds: clamp(num(env.SA_MAX_SECONDS, 60), 10, 300),
     // Peso máximo (KB) del sticker con sonido. Siempre sale fluido (15 cuadros/s): con más peso cabe más tiempo
-    // y más detalle. Con 3 MB llega y suena, pero el iPhone NO deja reenviarlo desde favoritos («This sticker is no
-    // longer available»); 1 MB sí. El dueño prueba otros pesos con .peso (acepta decimales: .peso 1.5).
-    soundStickerKB: clamp(num(env.SA_MAX_KB, 1024), 300, 16000),
+    // y más detalle, pero el iPhone solo deja REENVIAR desde favoritos los de hasta 1 MB (probado: 1 MB sí, 1.5 MB
+    // no: «This sticker is no longer available»). Por eso el máximo es 1 MB.
+    soundStickerKB: clamp(num(env.SA_MAX_KB, 1024), 300, 1024),
     pendingTimeoutSec: clamp(num(env.PENDING_TIMEOUT_SEC, 120), 15, 3600),
     playCooldownSec: clamp(num(env.PLAY_COOLDOWN_SEC, 3), 0, 3600),
     userCooldownSec: clamp(num(env.USER_COOLDOWN_SEC, 3), 0, 3600),
