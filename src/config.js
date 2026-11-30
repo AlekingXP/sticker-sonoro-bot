@@ -47,6 +47,9 @@ export function loadConfig(env = process.env) {
     // Hasta cuántos segundos dura un sticker con sonido (.sa): video y audio. Si el video es más largo se recorta solo;
     // si no cabe, se prueba más corto. 60 s está probado en iPhone; se puede subir para probar más.
     soundStickerSeconds: clamp(num(env.SA_MAX_SECONDS, 60), 10, 300),
+    // Peso máximo (KB) del sticker con sonido. Siempre sale fluido (15 cuadros/s): con más peso cabe más tiempo
+    // y más detalle. 1024 KB está probado; el dueño puede subirlo con .peso para probar.
+    soundStickerKB: clamp(num(env.SA_MAX_KB, 1024), 300, 16000),
     pendingTimeoutSec: clamp(num(env.PENDING_TIMEOUT_SEC, 120), 15, 3600),
     playCooldownSec: clamp(num(env.PLAY_COOLDOWN_SEC, 3), 0, 3600),
     userCooldownSec: clamp(num(env.USER_COOLDOWN_SEC, 3), 0, 3600),

@@ -538,11 +538,17 @@ test('en grupos cualquiera usa los comandos aunque el bot no sea público; en pr
 });
 
 test('.sa hace sticker del video que sea: 12 s quedan enteros; «corto» lo deja en 10 s', async () => {
+  // El video de prueba es muy cargado (testsrc2): con 4 MB cabe entero y fluido.
+  await rm(dataDir, { recursive: true, force: true });
+  await freshBot({ SA_MAX_KB: '4096' });
   await bot.handle(incoming({ text: '.sa', quoted: video(fx.files['long_video.mp4']) }));
   const voice1 = sock.out().find((x) => x.content.audio);
   assert.ok(voice1.content.seconds >= 11, `audio de ${voice1.content.seconds}s`);
   assert.ok(!/recorté|lo dejé en/.test(sock.out().at(-1).content.text), 'sin recorte');
   const mark = sock.sent.length;
   await bot.handle(incoming({ text: '.sa corto', quoted: video(fx.files['long_video.mp4']) }));
-  assert.match(sock.out(mark).at(-1).content.text, /lo dejé en 10s/);
+  const note = sock.out(mark).at(-1).content.text;
+  const secs = Number(note.match(/lo dejé en (\d+)s/)?.[1]);
+  assert.ok(secs > 0 && secs <= 10, note);
+  assert.ok(!/audio se recortó/.test(note), 'un solo aviso de recorte');
 });

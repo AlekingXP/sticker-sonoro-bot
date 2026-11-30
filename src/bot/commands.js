@@ -4,6 +4,7 @@ import { addStickerMetadata, readStickerMetadata, isAnimatedWebp } from '../lib/
 import { fold, formatDuration, sha256b64 } from '../lib/util.js';
 import { isVisual, isSound } from './message.js';
 import { parseChannelRef } from '../lib/channel.js';
+import { updateSettings } from '../settings.js';
 
 const MUTE_WORDS = new Set(['mudo', 'sinaudio', 'sinsonido', 'silencio', 'solo']);
 const REMOVE_WORDS = new Set(['quitar', 'borrar', 'off', 'ninguno']);
@@ -336,6 +337,27 @@ ${tip}`);
             `• *${p()}canal <enlace>* cambia el canal · *${p()}canal quitar* lo quita`
           ].join('\n')
         );
+      }
+    },
+
+    {
+      name: 'peso',
+      aliases: ['tamano', 'tamaño', 'fluidez'],
+      ownerOnly: true,
+      description: 'Peso máximo del sticker con sonido (más peso = más tiempo fluido)',
+      run: ({ m, args }) => {
+        const cur = bot.config.soundStickerKB;
+        const raw = Number.parseFloat(String(args[0] || '').replace(',', '.'));
+        if (!Number.isFinite(raw)) {
+          return bot.reply(
+            m,
+            `⚖️ Peso máximo de los stickers con sonido: *${(cur / 1024).toFixed(1)} MB*. Siempre salen fluidos; con más peso cabe más tiempo y más detalle.\nCambiar: *${p()}peso 3* (3 MB) · *${p()}peso 1* (lo probado).`
+          );
+        }
+        const kb = Math.round(raw <= 20 ? raw * 1024 : raw);
+        const res = updateSettings(bot.config, bot.store, { soundStickerKB: kb });
+        if (res.errors) return bot.reply(m, '⚠️ Pon un peso entre 0.3 y 15 MB.');
+        return bot.reply(m, `✅ Listo: hasta *${(kb / 1024).toFixed(1)} MB*. Haz un *${p()}sa* y dime si llega y suena bien.`);
       }
     },
 
