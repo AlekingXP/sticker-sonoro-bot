@@ -351,7 +351,7 @@ ${tip}`);
         if (!Number.isFinite(raw)) {
           return bot.reply(
             m,
-            `⚖️ Peso máximo de los stickers con sonido: *${(cur / 1024).toFixed(1)} MB*. Siempre salen fluidos; con más peso cabe más tiempo y más detalle.\nCambiar: *${p()}peso 3* (3 MB) · *${p()}peso 1* (lo probado).`
+            `⚖️ Peso máximo de los stickers con sonido: *${(cur / 1024).toFixed(1)} MB*. Siempre salen fluidos; con más peso cabe más tiempo y más detalle, pero si pesa mucho el iPhone no deja reenviarlo desde favoritos.\nCambiar: *${p()}peso 1* · *${p()}peso 1.5* · *${p()}peso 2* · *${p()}peso 4*…`
           );
         }
         const kb = Math.round(raw <= 20 ? raw * 1024 : raw);

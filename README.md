@@ -75,8 +75,8 @@ Prefijos por defecto: `.` `!` `/` `#` (configurable).
 | `.sa` | Respondiendo a una **foto, GIF o sticker** → el bot te pide el audio (nota de voz, canción o vídeo) |
 | `.sa` | Respondiendo a un **audio** → el bot te pide la imagen |
 | `.sa nombre` · `.sa circulo` | Ponle nombre · hazlo redondo |
-| `.sa` (duración) | El video puede durar **lo que sea**. El sticker con sonido sale **siempre fluido** (15 cuadros/s) y dura hasta 1 minuto (`SA_MAX_SECONDS`). Si no cabe en el peso máximo (`SA_MAX_KB`, 1 MB por defecto) baja el detalle y, si hace falta, se acorta en vez de verse a saltos; nunca se queda en error. Con 1 MB un video normal queda en ~20 s; con 3 MB, ~50-60 s |
-| `.peso 3` | Solo el dueño: sube el peso máximo a 3 MB (más tiempo fluido). `.peso` dice el actual |
+| `.sa` (duración) | El video puede durar **lo que sea**. El sticker con sonido sale **siempre fluido** (15 cuadros/s) y dura hasta 1 minuto (`SA_MAX_SECONDS`). Si no cabe en el peso máximo (`SA_MAX_KB`, 1 MB por defecto) baja el detalle y, si hace falta, se acorta en vez de verse a saltos; nunca se queda en error. Con 3 MB un video de 40 s queda entero y llega bien, **pero el iPhone no deja reenviarlo desde favoritos**; con 1 MB sí |
+| `.peso 1.5` | Solo el dueño: cambia el peso máximo (1 MB por defecto; acepta decimales). `.peso` dice el actual |
 | `.sonidos` | Lista los sonoros del chat. `.sonidos 3` reenvía el n.º 3 para guardarlo en favoritos |
 | `.quitarsonido` | Responde a un sticker para quitarle el audio |
 | `.autoaudio on/off` | Activa o desactiva que suenen solos en este chat (en grupos solo admins) |

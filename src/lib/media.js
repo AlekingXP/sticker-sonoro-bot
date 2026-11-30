@@ -237,7 +237,7 @@ export async function videoFileToStickerWebp(file, dir, { mode = 'contain', maxS
   const done = (webp, seconds) => ({
     webp,
     animated: true,
-    cut: duration != null && duration > seconds + 0.25,
+    cut: duration != null && duration > seconds + 1, // menos de 1 s de diferencia no cuenta como recorte
     seconds: Math.min(seconds, duration ?? seconds)
   });
 
@@ -262,7 +262,7 @@ export async function videoFileToStickerWebp(file, dir, { mode = 'contain', maxS
     }
     // Nunca se queda en error: si ni así cabe, se hace como un sticker normal (10 s, 500 KB).
     const short = await videoFileToStickerWebp(file, dir, { mode, maxSeconds: LIMITS.maxAnimatedSeconds, duration, long: false });
-    return { ...short, cut: duration != null ? duration > short.seconds + 0.25 : short.cut };
+    return { ...short, cut: duration != null ? duration > short.seconds + 1 : short.cut };
   }
 
   let smallest = null;
