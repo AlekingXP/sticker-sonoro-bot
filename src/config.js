@@ -33,6 +33,9 @@ export function loadConfig(env = process.env) {
     // En grupos, cualquiera puede usar los comandos del bot aunque PUBLIC_MODE sea false (los del dueño siguen siendo
     // solo del dueño).
     publicGroups: bool(env.PUBLIC_GROUPS, true),
+    // Por privado, cualquiera puede usar los comandos (.s, .sa…) aunque PUBLIC_MODE sea false. Con número compartido
+    // el bot solo contesta a los comandos: lo demás que te escriban sigue siendo para el otro asistente.
+    privateCommands: bool(env.PRIVATE_COMMANDS, true),
     // Al entrar a un grupo por su link, saluda y explica cómo usarlo.
     groupGreeting: bool(env.GROUP_GREETING, true),
     // false = solo los dueños pueden usar el bot

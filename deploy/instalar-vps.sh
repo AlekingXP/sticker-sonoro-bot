@@ -81,8 +81,8 @@ set_kv OWNER_NUMBERS "$(echo "$owner" | tr -cd '0-9,')"
 set_kv PAIRING_NUMBER "$(echo "$bot" | tr -cd '0-9')"
 [ -n "$channel" ] && set_kv CHANNEL "$(echo "$channel" | tr -cd 'A-Za-z0-9:/._@-')"
 if [[ "$shared" =~ ^[sSyY1] ]]; then
-  # Mismo número que otro asistente: el bot no toma sus respuestas como órdenes, por privado solo tú lo usas y
-  # las fotos sueltas no se vuelven sticker solas.
+  # Mismo número que otro asistente: el bot no toma sus respuestas como órdenes, por privado solo contesta a sus
+  # comandos (PRIVATE_COMMANDS) y las fotos sueltas no se vuelven sticker solas.
   set_kv SHARED_NUMBER true
   set_kv PUBLIC_MODE false
   set_kv AUTO_STICKER_PRIVATE false

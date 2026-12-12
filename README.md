@@ -91,7 +91,7 @@ Prefijos por defecto: `.` `!` `/` `#` (configurable).
 | *(link solo)* | Mándale al bot por privado el link de un grupo (`https://chat.whatsapp.com/…`) y entra solo, saluda y explica cómo usarlo |
 | `.unirse <link>` | Lo mismo con comando (también respondiendo a un mensaje que tenga el link) |
 
-En los grupos **cualquiera** puede usar los comandos (`.s`, `.sa`, `.toimg`…) aunque `PUBLIC_MODE=false`; los comandos del dueño siguen siendo solo del dueño. Para cerrarlo: `PUBLIC_GROUPS=false`. Si el grupo pide aprobación, queda la solicitud. API: `POST /api/groups/join { link }`.
+En los grupos y por privado **cualquiera** puede usar los comandos (`.s`, `.sa`, `.toimg`…) aunque `PUBLIC_MODE=false`; los comandos del dueño siguen siendo solo del dueño. Para cerrarlo: `PUBLIC_GROUPS=false` (grupos) o `PRIVATE_COMMANDS=false` (privado). Si el grupo pide aprobación, queda la solicitud. API: `POST /api/groups/join { link }`.
 
 ### 📢 Tu canal de WhatsApp (solo el dueño)
 | Comando | Qué hace |
@@ -215,6 +215,7 @@ Por seguridad la API viene **apagada**, escucha **solo en tu equipo**, exige un 
 |---|---|---|
 | `OWNER_NUMBERS` | — | Dueños, separados por comas (solo dígitos con código de país) |
 | `PUBLIC_GROUPS` | `true` | En grupos cualquiera puede usar los comandos aunque `PUBLIC_MODE=false` |
+| `PRIVATE_COMMANDS` | `true` | Por privado cualquiera puede usar los comandos aunque `PUBLIC_MODE=false` (lo que no es comando no se toca) |
 | `GROUP_GREETING` | `true` | Al entrar a un grupo por su link, saluda y explica cómo usarlo |
 | `SHARED_NUMBER` | `false` | `true` si el bot usa el mismo número que otro asistente: ignora lo que esa cuenta manda desde sus otros dispositivos |
 | `CHANNEL` | — | Tu canal de WhatsApp para `.canal` (enlace o `…@newsletter`); el bot debe ser administrador |
