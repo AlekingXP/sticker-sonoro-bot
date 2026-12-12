@@ -134,8 +134,9 @@ export class Bot {
 
   async #runCommand(def, m, cmd) {
     const owner = this.isOwner(m);
-    // En grupos cualquiera puede usar los comandos (PUBLIC_GROUPS); en privado, solo el dueño si PUBLIC_MODE=false.
-    if (!this.config.publicMode && !owner && !(m.isGroup && this.config.publicGroups)) return;
+    // Aunque PUBLIC_MODE=false, cualquiera usa los comandos en grupos (PUBLIC_GROUPS) y por privado (PRIVATE_COMMANDS).
+    const open = m.isGroup ? this.config.publicGroups : this.config.privateCommands;
+    if (!this.config.publicMode && !owner && !open) return;
     if (def.ownerOnly && !owner) return this.reply(m, '🔒 Solo el dueño del bot puede usar ese comando.');
     if (def.heavy && !owner && !this.cooldowns.take(`user:${m.sender}`, this.config.userCooldownSec)) {
       return this.react(m, '🐢');

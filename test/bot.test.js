@@ -523,14 +523,26 @@ test('un link de grupo de otra persona no hace entrar al bot; los errores se exp
   assert.match(sock.out().at(-1).content.text, /no es un link de grupo/);
 });
 
-test('en grupos cualquiera usa los comandos aunque el bot no sea público; en privado no', async () => {
+test('cualquiera usa los comandos en grupos y por privado aunque el bot no sea público', async () => {
   await rm(dataDir, { recursive: true, force: true });
-  await freshBot({ PUBLIC_MODE: 'false' });
+  await freshBot({ PUBLIC_MODE: 'false', SHARED_NUMBER: 'true', AUTO_STICKER_PRIVATE: 'false' });
   await bot.handle(incoming({ user: BETO, text: '.s', media: image(fx.files['photo.jpg']) }));
   assert.ok(sock.out().some((x) => x.content.sticker), 'en el grupo sí');
-  const mark = sock.sent.length;
-  await bot.handle(incoming({ chat: '5212222222222@s.whatsapp.net', user: BETO, text: '.s', media: image(fx.files['photo.jpg']) }));
-  assert.equal(sock.out(mark).length, 0, 'por privado no');
+  let mark = sock.sent.length;
+  const PRIV = '5212222222222@s.whatsapp.net';
+  await bot.handle(incoming({ chat: PRIV, user: BETO, text: '.s', media: image(fx.files['photo.jpg']) }));
+  assert.ok(sock.out(mark).some((x) => x.content.sticker), 'por privado también');
+  mark = sock.sent.length;
+  await bot.handle(incoming({ chat: PRIV, user: BETO, text: 'hola', media: image(fx.files['photo.jpg']) }));
+  await bot.handle(incoming({ chat: PRIV, user: BETO, text: 'hola, ¿cómo estás?' }));
+  assert.equal(sock.out(mark).length, 0, 'lo que no es comando sigue siendo para el otro asistente');
+  await bot.handle(incoming({ chat: PRIV, user: BETO, text: '.canal' }));
+  assert.match(sock.out(mark).at(-1).content.text, /Solo el dueño/, 'los comandos del dueño siguen siendo suyos');
+  await rm(dataDir, { recursive: true, force: true });
+  await freshBot({ PUBLIC_MODE: 'false', PRIVATE_COMMANDS: 'false' });
+  mark = sock.sent.length;
+  await bot.handle(incoming({ chat: PRIV, user: BETO, text: '.s', media: image(fx.files['photo.jpg']) }));
+  assert.equal(sock.out(mark).length, 0, 'con PRIVATE_COMMANDS=false, por privado no');
   await rm(dataDir, { recursive: true, force: true });
   await freshBot({ PUBLIC_MODE: 'false', PUBLIC_GROUPS: 'false' });
   await bot.handle(incoming({ user: BETO, text: '.s', media: image(fx.files['photo.jpg']) }));
